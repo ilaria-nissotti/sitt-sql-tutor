@@ -157,3 +157,19 @@ def test_eval_writes_one_excel_per_strategy(tmp_path):
     header = [c.value for c in sheet[1]]
     assert {"Task ID", "Student Query", "Hint", "Why It Is Wrong (expert)"} <= set(header)
     assert sheet.max_row == 1 + 3   # header + E7's three wrong answers
+
+
+def test_subsets_refer_to_existing_tasks_with_wrong_answers():
+    from sitt.tasks import TASK_SUBSETS
+    for name, ids in TASK_SUBSETS.items():
+        for task_id in ids:
+            assert len(get_task(task_id).wrong_answers) == 3, (name, task_id)
+
+
+def test_eval_subset_run_is_marked_in_file_name(tmp_path):
+    code = run_eval.main(["zero_shot", "--model", "offline", "--subset", "screening", "--out", str(tmp_path)])
+    assert code == 0
+    [path] = list((tmp_path / "offline").glob("*.xlsx"))
+    assert path.name.startswith("zero_shot_screening_")
+    sheet = openpyxl.load_workbook(path)["Hints"]
+    assert sheet.max_row == 1 + 30     # 10 tasks x 3 wrong answers

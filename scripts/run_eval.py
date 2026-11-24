@@ -16,6 +16,8 @@ Examples:
     python scripts/run_eval.py zero_shot few_shot                  # only these strategies
     python scripts/run_eval.py few_shot --model groq-gpt-oss gemini-flash   # compare models
     python scripts/run_eval.py zero_shot --tasks E1 E7 --limit 5   # quick test on a few cases
+    python scripts/run_eval.py zero_shot few_shot --subset screening --model groq-gpt-oss groq-qwen
+                                                           # compare models on 10 representative tasks
     python scripts/run_eval.py --model offline                     # test the pipeline, no API calls
 """
 
@@ -41,7 +43,7 @@ from sitt.hints import HintResult, generate_hint
 from sitt.llm import LLMClient, LLMError, load_model_configs
 from sitt.paths import OUTPUT_DIR
 from sitt.strategies import Strategy, available_strategies
-from sitt.tasks import Task, WrongAnswer, load_tasks
+from sitt.tasks import TASK_SUBSETS, Task, WrongAnswer, load_tasks
 
 
 
@@ -140,7 +142,7 @@ def _row(case: Case, result: HintResult) -> list:
 
 
 def write_workbook(path: Path, strategy: Strategy, client: LLMClient,
-                   rows: list[list], started: datetime) -> None:
+                   rows: list[list], started: datetime, selection: str = "") -> None:
     """Write the results sheet plus a 'Run Info' sheet describing the run."""
     wb = Workbook()
     ws = wb.active
@@ -188,6 +190,7 @@ def write_workbook(path: Path, strategy: Strategy, client: LLMClient,
         ("Max tokens", cfg.max_tokens),
         ("Reasoning effort", cfg.reasoning_effort or "-"),
         ("Started", started.strftime("%Y-%m-%d %H:%M")),
+        ("Cases selected", selection or "all evaluation tasks"),
         ("Cases", len(rows)),
         ("Leaks suspected", leaks),
         ("LLM errors", errors),
@@ -240,7 +243,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("strategies", nargs="*", help="strategy names (default: all)")
     parser.add_argument("--model", nargs="+", default=[None], metavar="NAME",
                         help="one or more models from config/models.toml (default: the default model)")
-    parser.add_argument("--tasks", nargs="+", metavar="ID", help="only these tasks, e.g. E1 E7")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--tasks", nargs="+", metavar="ID", help="only these tasks, e.g. E1 E7")
+    selection.add_argument("--subset", choices=sorted(TASK_SUBSETS),
+                           help="a named group of tasks from TASK_SUBSETS in src/sitt/tasks.py, e.g. screening")
     parser.add_argument("--limit", type=int, help="only the first N cases (for quick tests)")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds to wait between LLM calls")
     parser.add_argument("--out", type=Path, default=OUTPUT_DIR, help="output folder (default: output/)")
@@ -265,8 +271,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {error}")
         return 2
 
+    task_ids = list(TASK_SUBSETS[args.subset]) if args.subset else args.tasks
+    if args.subset:
+        selection_text = f"subset '{args.subset}' ({', '.join(task_ids)})"
+    elif args.tasks:
+        selection_text = "tasks " + ", ".join(args.tasks)
+    else:
+        selection_text = "all evaluation tasks"
+    if args.limit:
+        selection_text += f", first {args.limit} cases"
+
     print("Checking the wrong answers ...")
-    cases = build_cases(args.tasks, args.limit)
+    cases = build_cases(task_ids, args.limit)
     if not cases:
         print("No cases to evaluate.")
         return 1
@@ -278,8 +294,10 @@ def main(argv: list[str] | None = None) -> int:
             strategy = all_strategies[name]
             print(f"\n{strategy.name} x {client.name}: {len(cases)} cases")
             rows = run(strategy, client, cases, args.delay)
-            path = args.out / client.name / f"{strategy.name}_{stamp}.xlsx"
-            write_workbook(path, strategy, client, rows, started)
+            # Subset runs get the subset name in the file name, so they are not mistaken for full runs.
+            suffix = f"_{args.subset}" if args.subset else ""
+            path = args.out / client.name / f"{strategy.name}{suffix}_{stamp}.xlsx"
+            write_workbook(path, strategy, client, rows, started, selection_text)
             print(f"  -> {path}")
     return 0
 

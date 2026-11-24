@@ -141,9 +141,13 @@ python scripts/run_eval.py                                      # all strategies
 python scripts/run_eval.py zero_shot few_shot                   # only these strategies
 python scripts/run_eval.py few_shot --model groq-gpt-oss groq-qwen       # same strategy, two models
 python scripts/run_eval.py zero_shot --tasks E1 E7 --limit 5    # quick test on a few cases
+python scripts/run_eval.py zero_shot few_shot --subset screening --model groq-gpt-oss groq-qwen
+                                                                # compare models on 10 representative tasks
 python scripts/run_eval.py --model offline                      # test the pipeline without API calls
 python scripts/run_eval.py --delay 4                            # wait 4 s between calls (free-tier rate limits)
 ```
+
+**Subsets.** `--subset screening` runs 10 representative tasks (30 wrong queries) instead of all 90 cases, about a third of the tokens. It's meant for comparing models cheaply before the detailed strategy work. Subsets are defined in `TASK_SUBSETS` in [src/sitt/tasks.py](src/sitt/tasks.py); add your own there. Subset runs get the subset name in the file name (e.g. `zero_shot_screening_2026-11-24_1430.xlsx`), and every file's "Run Info" sheet lists which cases were included.
 
 ### Output
 

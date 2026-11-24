@@ -63,6 +63,16 @@ TASK_OVERRIDES: dict[str, dict] = {
 }
 
 
+# Named groups of tasks for the evaluation (python scripts/run_eval.py --subset NAME).
+# Add your own subsets here.
+TASK_SUBSETS: dict[str, tuple[str, ...]] = {
+    # 10 exam tasks (30 wrong queries) covering different topics, for comparing models
+    # cheaply: CASE, EXISTS/INTERSECT, join conditions, HAVING + NOT EXISTS, an SQL error,
+    # NOT EXISTS, two-level aggregation with an error, ties with LIMIT, integer division, UPDATE.
+    "screening": ("E2", "E3", "E5", "E6", "E10", "E13", "E16", "E18", "E20", "E29"),
+}
+
+
 # --------------------------------------------------------------------------- #
 # Reading the task sheets
 # --------------------------------------------------------------------------- #
