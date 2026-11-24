@@ -1,0 +1,77 @@
+# LLM models that SITT can use to write hints.
+#
+# Every entry has a short name (the part after "models.") which you pass on the
+# command line, e.g.   python run_eval.py --model groq-gpt-oss
+#
+# To add a model, copy an entry and change it. All providers below accept
+# OpenAI-style requests, so no code changes are needed.
+#
+#   base_url     the provider's OpenAI-compatible endpoint
+#   model        the provider's model name (check the provider's docs; names change)
+#   api_key_env  name of the variable in your .env file that holds the API key
+#                (leave it out for local models that need no key)
+#   temperature  0 = most predictable, higher = more varied (optional, default 0.2)
+#   max_tokens   upper limit for the reply length (optional, default 800)
+#   reasoning_effort  for reasoning models only: "low", "medium" or "high" (optional).
+#                These models think in hidden tokens that count against your quota;
+#                "low" uses far fewer tokens and is plenty for short hints.
+#
+# API keys never go in this file: put them in .env (see .env.example).
+
+# Model used when --model is not given.
+default = "groq-gpt-oss"
+
+# --- Google Gemini (free tier available) ------------------------------------
+[models.gemini-flash]
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+model = "gemini-2.5-flash"
+api_key_env = "GEMINI_API_KEY"
+
+# --- Groq (free tier, open models, very fast) -------------------------------
+[models.groq-gpt-oss]
+base_url = "https://api.groq.com/openai/v1"
+model = "openai/gpt-oss-120b"
+api_key_env = "GROQ_API_KEY"
+reasoning_effort = "low"
+
+[models.groq-gpt-oss-20b]          # smaller sibling of gpt-oss-120b, own daily limit
+base_url = "https://api.groq.com/openai/v1"
+model = "openai/gpt-oss-20b"
+api_key_env = "GROQ_API_KEY"
+reasoning_effort = "low"
+
+[models.groq-qwen]                 # Alibaba Qwen, own daily limit
+base_url = "https://api.groq.com/openai/v1"
+model = "qwen/qwen3.8-27b"
+api_key_env = "GROQ_API_KEY"
+
+# --- OpenRouter (many models behind one key) --------------------------------
+[models.openrouter]
+base_url = "https://openrouter.ai/api/v1"
+model = "openai/gpt-oss-120b:free"
+api_key_env = "OPENROUTER_API_KEY"
+reasoning_effort = "low"
+
+# --- OpenAI (paid) ----------------------------------------------------------
+[models.openai-mini]
+base_url = "https://api.openai.com/v1"
+model = "gpt-4.1-mini"
+api_key_env = "OPENAI_API_KEY"
+
+# --- Anthropic Claude (paid, via its OpenAI-compatible endpoint) ------------
+[models.claude-haiku]
+base_url = "https://api.anthropic.com/v1/"
+model = "claude-haiku-5-5"
+api_key_env = "ANTHROPIC_API_KEY"
+
+# --- Ollama (runs locally, free, nothing leaves your computer) --------------
+# Install Ollama, then run e.g. `ollama pull llama3.1:8b`.
+[models.ollama-llama]
+base_url = "http://localhost:11434/v1"
+model = "llama3.1:8b"
+
+# --- Offline (no LLM) --------------------------------------------------------
+# Returns a placeholder instead of calling an API. Use it to test the
+# pipeline (e.g. the Excel output) without an API key or costs.
+[models.offline]
+provider = "offline"
