@@ -1,0 +1,10 @@
+# Streamlit settings for scripts/app.py (read when you run `streamlit run` from the repo root).
+[theme]
+base = "light"
+primaryColor = "#0b2fa0"          # SITT blue from the design
+backgroundColor = "#f4f5f7"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#11151c"
+
+[browser]
+gatherUsageStats = false
