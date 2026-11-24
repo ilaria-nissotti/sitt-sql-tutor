@@ -1,8 +1,8 @@
 """Chain of thought ("diagnose first"): the LLM first analyses the mistake, then writes the hint.
 
-The LLM writes its reasoning inside <analysis> tags and the hint inside <hint>
+The LLM writes its reasoning inside <diagnosis> tags and the hint inside <hint>
 tags. Only the hint is shown to the student; the full reply (including the
-analysis) is still saved in the evaluation Excel file for inspection.
+diagnosis) is still saved in the evaluation Excel file for inspection.
 """
 
 import re
@@ -20,7 +20,7 @@ SCHEMA = "relevant"
 FORMAT_INSTRUCTIONS = """\
 Work in two steps.
 
-Step 1 - inside <analysis>...</analysis>: compare the student's query with the
+Step 1 - inside <diagnosis>...</diagnosis>: compare the student's query with the
 exercise (and the reference solution, if given). Name the concrete mistake and
 the SQL concept behind it. The student never sees this part.
 
@@ -36,8 +36,8 @@ def build_messages(ctx: HintContext) -> list[dict]:
 
 
 def extract_hint(reply: str) -> str:
-    """Keep only the <hint> part. If the tags are missing, drop the analysis and keep the rest."""
+    """Keep only the <hint> part. If the tags are missing, drop the diagnosis and keep the rest."""
     match = re.search(r"<hint>(.*?)(?:</hint>|$)", reply, re.S | re.I)
     if match:
         return match.group(1).strip()
-    return re.sub(r"<analysis>.*?</analysis>", "", reply, flags=re.S | re.I).strip()
+    return re.sub(r"<diagnosis>.*?</diagnosis>", "", reply, flags=re.S | re.I).strip()

@@ -156,5 +156,9 @@ class LLMClient:
                 if error.status_code >= 500 and attempt < self.max_retries:
                     time.sleep(5 * attempt)
                     continue
+                # gpt-oss sometimes tries to call a built-in tool we don't offer; Groq then
+                # rejects the reply. It's random, so simply asking again usually works.
+                if "called a tool" in str(error) and attempt < self.max_retries:
+                    continue
                 raise LLMError(f"{self.name}: {error}") from error
         raise LLMError(f"{self.name}: no response")  # not reached

@@ -85,7 +85,7 @@ def test_few_shot_examples_do_not_use_the_evaluation_database():
 
 def test_chain_of_thought_shows_only_the_hint():
     from sitt.strategies import chain_of_thought
-    reply = "<analysis>They forgot the Gold filter.</analysis>\n<hint>Check which awards you count.</hint>"
+    reply = "<diagnosis>They forgot the Gold filter.</diagnosis>\n<hint>Check which awards you count.</hint>"
     assert chain_of_thought.extract_hint(reply) == "Check which awards you count."
 
 

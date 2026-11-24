@@ -45,7 +45,8 @@ Rules:
 - Point at the actual mistake in the student's query, not at a made-up one.
 - Keep it short: at most 3 sentences.
 - Be encouraging and speak to the student directly ("you").
-- If hints were already given, do not repeat them; go one small step further."""
+- If hints were already given, do not repeat them; go one small step further.
+- You have no tools (no code execution, no browsing): answer directly in plain text."""
 
 
 def _format_rows(rows: list[tuple], limit: int = 5) -> str:
