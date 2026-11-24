@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Personal notes (not shared)
+MODEL_TESTING_GUIDE.md
+
+# Design mock-ups and other local reference files (not part of the code)
+*.pdf
