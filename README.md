@@ -4,7 +4,7 @@ SITT is an AI-powered tutor that helps students learn SQL. A student gets a task
 
 > **Status:** Work in progress. Group project for the UZH course *Prompt Engineering: Innovation through Generative AI* (Prof. Dr. Thiemo Wambsganss, autumn 2026).
 
-**Contents:** [How it works](#how-it-works) · [Project structure](#project-structure) · [Setup](#setup) · [Testing single tasks in the browser](#testing-single-tasks-in-the-browser) · [Using the tutor (terminal)](#using-the-tutor-terminal) · [Evaluating prompting strategies](#evaluating-prompting-strategies) · [Adding a strategy](#adding-a-prompting-strategy) · [Changing or adding models](#changing-or-adding-models) · [Tasks and databases](#tasks-and-databases) · [How answers are checked](#how-answers-are-checked) · [Tests](#tests) · [Data protection](#data-protection)
+**Contents:** [How it works](#how-it-works) · [Project structure](#project-structure) · [Setup](#setup) · [Testing single tasks in the browser](#testing-single-tasks-in-the-browser) · [Using the tutor (terminal)](#using-the-tutor-terminal) · [Evaluating prompting strategies](#evaluating-prompting-strategies) · [Rating hints](#rating-hints-blind-comparison) · [Adding a strategy](#adding-a-prompting-strategy) · [Changing or adding models](#changing-or-adding-models) · [Tasks and databases](#tasks-and-databases) · [How answers are checked](#how-answers-are-checked) · [Tests](#tests) · [Data protection](#data-protection)
 
 ---
 
@@ -42,25 +42,31 @@ sitt-sql-tutor/
 │   ├── tasks.py               loads tasks and typical wrong answers from Excel
 │   ├── llm.py                 talks to the LLM chosen in config/models.toml
 │   ├── hints.py               builds a hint with a strategy and checks it for leaks
+│   ├── diagnosis.py           finds the mistake with code (rules + clause comparison), used by "improved" strategies
 │   └── strategies/            one file per prompting strategy
 │       ├── common.py              shared pieces: tutor rules, case description
 │       ├── zero_shot.py           baseline
 │       ├── few_shot.py            with hand-written example hints
 │       ├── chain_of_thought.py    diagnose first, then hint
-│       └── socratic.py            hint as guiding questions
+│       ├── socratic.py            hint as guiding questions
+│       ├── _improved.py           shared pieces of the "improved" group (stricter rules, hint checks)
+│       └── diff_guided.py, self_check.py, ...   the "improved" strategies (see below)
 ├── scripts/               PROGRAMS YOU RUN
 │   ├── app.py                 browser UI for testing single tasks (Streamlit)
 │   ├── tutor.py               interactive tutor in the terminal
-│   └── run_eval.py            evaluates strategies/models on the evaluation set
+│   ├── run_eval.py            evaluates strategies/models on the evaluation set
+│   └── rating.py              blind rating sheet across models + summary of the ratings
 ├── config/
 │   └── models.toml            list of LLMs that can be used
 ├── data/                  INPUT
 │   ├── sql_practice_tasks.xlsx            practice tasks + SwissData database
 │   └── sql_evaluation_set_combined.xlsx   exam-style tasks with wrong answers + Fund Awards database
 ├── output/                RESULTS of run_eval.py, one folder per model
-│   └── <model>/               e.g. gemini-flash/zero_shot_2026-11-24_1430.xlsx
+│   ├── <model>/               e.g. gemini-flash/zero_shot_2026-11-24_1430.xlsx
+│   └── rating/                rating sheets and summaries from rating.py
 ├── tests/                 automated tests (pytest)
 ├── .streamlit/config.toml colours of the browser UI
+├── PROMPT_TESTING_GUIDE.md   how to write and test your own hint prompt
 ├── pyproject.toml         package definition + test settings
 ├── requirements.txt       dependencies
 └── .env.example           template for API keys (copy to .env)
@@ -147,6 +153,26 @@ python scripts/run_eval.py --model offline                      # test the pipel
 python scripts/run_eval.py --delay 4                            # wait 4 s between calls (free-tier rate limits)
 ```
 
+**Strategy groups and CSV.** Strategies belong to a group: the four starter strategies are `baseline`; seven strategies built to make small models (e.g. llama3.1:8b) more accurate are `improved` (see `--list`). `--group improved` runs a whole group, and `--csv` additionally writes all hints of the run into **one CSV** per model plus a summary CSV per strategy (leaks, errors, tokens, LLM calls, seconds):
+
+```bash
+python scripts/run_eval.py --group improved --subset screening --model ollama-llama --csv
+```
+
+The `improved` strategies use [src/sitt/diagnosis.py](src/sitt/diagnosis.py), which finds the mistake **with code** before the LLM is called: rules for typical mistakes (aggregate in WHERE, integer division, LIMIT with ties, COUNT without DISTINCT, ...) plus a clause-by-clause comparison with the reference solution. Every results file has an "Automatic Diagnosis" column with its findings.
+
+| Strategy | Idea |
+|---|---|
+| `diff_guided` | the LLM gets the code-based diagnosis instead of the full solution and only rewords it |
+| `grounded` | like zero_shot, but the hint must first quote the wrong part of the student's query |
+| `few_shot_misconceptions` | few-shot with examples of integer division, ties, per-row vs per-group, COUNT DISTINCT, wrong join column |
+| `no_solution` | zero_shot without the reference solution (ablation: can't leak it, must find the mistake alone) |
+| `two_step` | call 1 diagnoses (with solution), call 2 writes the hint **without** the solution |
+| `self_check` | diff_guided + code checks on every hint (leak, contains the fix, invented aliases, too long); rejected hints are regenerated |
+| `combined` | all of the above: code diagnosis → LLM diagnosis → grounded hint without solution → checked and retried |
+
+Strategies that need several LLM calls define `generate(ctx, llm)` instead of only `build_messages()`; set `GROUP = "..."` in a strategy file to put it in a group.
+
 **Subsets.** `--subset screening` runs 10 representative tasks (30 wrong queries) instead of all 90 cases, about a third of the tokens. It's meant for comparing models cheaply before the detailed strategy work. Subsets are defined in `TASK_SUBSETS` in [src/sitt/tasks.py](src/sitt/tasks.py); add your own there. Subset runs get the subset name in the file name (e.g. `zero_shot_screening_2026-11-24_1430.xlsx`), and every file's "Run Info" sheet lists which cases were included.
 
 ### Output
@@ -189,9 +215,33 @@ Suggested metrics for comparing strategies:
 
 ---
 
+## Rating hints (blind comparison)
+
+Rating ten separate files is slow and makes it easy to favour a model you expect to be good. [scripts/rating.py](scripts/rating.py) puts all hints into **one sheet** and hides which model wrote them.
+
+```bash
+python scripts/rating.py create        # newest "screening" results of every model -> one rating sheet
+# ... rate in Excel ...
+python scripts/rating.py summarize     # reveals the models and compares them
+```
+
+**`create`** writes `output/rating/rating_screening_<date>_<time>.xlsx`:
+- one block of rows per wrong query (same background colour), with one row per model's hint;
+- models are labelled **A, B, C…** in a random order per block (blind rating); a hidden sheet "Key" records which is which;
+- yellow columns to fill in: **Hint Correct (1–5)** and **Reveals Solution (Y/N)** (both with dropdown checks), and **Notes**. An empty Reveals cell counts as "N" once the hint has a score, so you only need to type Y;
+- a "How to rate" sheet with the scale (5 = names exactly the expert's mistake … 1 = wrong or misleading).
+
+**`summarize`** reads the (fully or partly) rated sheet and writes `…_summary.xlsx` next to it, without changing your ratings. It has one table per model (average correctness, share of good 4–5 and poor 1–2 hints, how often the solution was revealed, errors, speed, tokens) and one per model and strategy. The ranking is also printed in the terminal.
+
+Options:
+- `--subset all` rates full runs instead of screening runs; `--models` / `--strategies` limit what's included.
+- **Adding a model later** without rating twice: `python scripts/rating.py create --keep-ratings output/rating/<old sheet>.xlsx` copies your existing ratings into the new sheet, so only the new hints are empty.
+
+---
+
 ## Adding a prompting strategy
 
-Each strategy is one file in [src/sitt/strategies/](src/sitt/strategies/), and files there are found automatically.
+Each strategy is one file in [src/sitt/strategies/](src/sitt/strategies/), and files there are found automatically. For a step-by-step walkthrough (two templates, trying a prompt in the app, comparing it with `self_check`), see [PROMPT_TESTING_GUIDE.md](PROMPT_TESTING_GUIDE.md).
 
 1. Copy [zero_shot.py](src/sitt/strategies/zero_shot.py) to e.g. `role_play.py`.
 2. Change `NAME`, `DESCRIPTION` and the prompt in `build_messages()`.
@@ -327,7 +377,9 @@ The tests check that:
 - all 90 wrong answers are rejected;
 - the checker's rules work as described above;
 - strategies build valid prompts, and the leak check works;
-- the evaluation runner writes one Excel file per strategy.
+- the code diagnosis finds a relevant mistake for every wrong answer, and the hint checks reject bad hints;
+- the evaluation runner writes one Excel file per strategy (and the CSV files with `--csv`);
+- the rating sheet is built blind and summarised correctly.
 
 No API key is needed: the tests use the offline model.
 
@@ -336,6 +388,8 @@ No API key is needed: the tests use the offline model.
 ## Data protection
 
 Some free tiers (e.g. Gemini's free tier) may use prompts for training. That is fine while we only send **our own** tasks and data (as now). As soon as **UZH course material or real test participants' queries** are involved, use a provider that does not train on API data: a paid API, seminar credits, or a local model via Ollama. Keep API keys in `.env` only, which git ignores.
+
+Status of the models in `config/models.toml`: **`ollama-llama`** runs locally (nothing leaves your computer) and is the model we currently use. Gemini's free tier trains on prompts, so it is **not** suitable for confidential data. Groq states that it does not train on API data; turn on Zero Data Retention in its console before sending anything confidential.
 
 ---
 
