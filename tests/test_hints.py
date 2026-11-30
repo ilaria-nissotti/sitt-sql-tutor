@@ -89,6 +89,13 @@ def test_chain_of_thought_shows_only_the_hint():
     assert chain_of_thought.extract_hint(reply) == "Check which awards you count."
 
 
+def test_chain_of_thought_hides_diagnosis_written_as_step_headings():
+    from sitt.strategies import chain_of_thought
+    reply = ("**Step 1 - Diagnosis**\nThe fix is `r.Award <> 'NoAward'`.\n\n"
+             "**Step 2 - Hint**\nThink about which rows you count.")
+    assert chain_of_thought.extract_hint(reply) == "Think about which rows you count."
+
+
 # --- leak detection ---------------------------------------------------------
 
 def test_leak_detected_when_hint_contains_gold_query():
