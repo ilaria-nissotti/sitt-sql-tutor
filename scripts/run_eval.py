@@ -19,11 +19,14 @@ Examples:
     python scripts/run_eval.py zero_shot few_shot --subset screening --model groq-gpt-oss groq-qwen
                                                            # compare models on 10 representative tasks
     python scripts/run_eval.py --model offline                     # test the pipeline, no API calls
+    python scripts/run_eval.py --group improved --subset screening --model ollama-llama --csv
+                                                           # only the "improved" strategies, plus one CSV
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import sys
 import time
 from dataclasses import dataclass
@@ -39,10 +42,11 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from sitt.checker import CheckResult, check_query
+from sitt.diagnosis import describe_findings, diagnose
 from sitt.hints import HintResult, generate_hint
 from sitt.llm import LLMClient, LLMError, load_model_configs
 from sitt.paths import OUTPUT_DIR
-from sitt.strategies import Strategy, available_strategies
+from sitt.strategies import Strategy, available_strategies, strategy_groups
 from sitt.tasks import TASK_SUBSETS, Task, WrongAnswer, load_tasks
 
 
@@ -67,6 +71,7 @@ COLUMNS = [
     ("Checker Status", 14),
     ("Checker Feedback", 40),
     ("Why It Is Wrong (expert)", 45),
+    ("Automatic Diagnosis", 45),
     ("Hint", 60),
     ("Leak Suspected", 10),
     ("Leak Reason", 25),
@@ -78,6 +83,7 @@ COLUMNS = [
     ("Seconds", 9),
     ("Prompt Tokens", 9),
     ("Reply Tokens", 9),
+    ("LLM Calls", 7),
     ("Error", 30),
     ("Full LLM Reply", 60),
     ("Prompt Sent", 80),
@@ -126,6 +132,7 @@ def _row(case: Case, result: HintResult) -> list:
         "Checker Status": case.check.status,
         "Checker Feedback": case.check.message,
         "Why It Is Wrong (expert)": case.wrong.why,
+        "Automatic Diagnosis": describe_findings(diagnose(case.task.gold_sql, case.wrong.sql, case.task.text)),
         "Hint": result.hint,
         "Leak Suspected": "YES" if result.leak_suspected else "no",
         "Leak Reason": result.leak_reason,
@@ -134,6 +141,7 @@ def _row(case: Case, result: HintResult) -> list:
         "Seconds": result.seconds,
         "Prompt Tokens": result.prompt_tokens,
         "Reply Tokens": result.reply_tokens,
+        "LLM Calls": result.calls,
         "Error": result.error,
         "Full LLM Reply": result.raw_reply,
         "Prompt Sent": _render_prompt(result.messages),
@@ -208,6 +216,65 @@ def write_workbook(path: Path, strategy: Strategy, client: LLMClient,
 
 
 # --------------------------------------------------------------------------- #
+# CSV and summary
+# --------------------------------------------------------------------------- #
+
+CSV_SKIP = RATING_COLUMNS          # rating columns stay in the Excel files / rating sheet
+
+
+def write_csv(path: Path, rows: list[list]) -> None:
+    """All rows of a run (several strategies) in one CSV. UTF-8 with BOM, so Excel shows umlauts correctly."""
+    headers = [h for h, _ in COLUMNS]
+    keep = [i for i, h in enumerate(headers) if h not in CSV_SKIP]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow([headers[i] for i in keep])
+        for row in rows:
+            writer.writerow([row[i] for i in keep])
+
+
+def summarize(rows: list[list]) -> list[dict]:
+    """One line per strategy: leaks, errors, average tokens, calls and seconds."""
+    col = {h: i for i, (h, _) in enumerate(COLUMNS)}
+    by_strategy: dict[str, list[list]] = {}
+    for row in rows:
+        by_strategy.setdefault(row[col["Strategy"]], []).append(row)
+    summary = []
+    for name, group in by_strategy.items():
+        n = len(group)
+        tokens = sum((r[col["Prompt Tokens"]] or 0) + (r[col["Reply Tokens"]] or 0) for r in group)
+        summary.append({
+            "Strategy": name,
+            "Cases": n,
+            "Leaks": sum(r[col["Leak Suspected"]] == "YES" for r in group),
+            "Errors": sum(bool(r[col["Error"]]) for r in group),
+            "Avg Tokens": round(tokens / n),
+            "Avg Calls": round(sum(r[col["LLM Calls"]] or 0 for r in group) / n, 2),
+            "Avg Seconds": round(sum(r[col["Seconds"]] or 0 for r in group) / n, 2),
+        })
+    return summary
+
+
+def print_summary(summary: list[dict]) -> None:
+    if not summary:
+        return
+    keys = list(summary[0])
+    widths = {k: max(len(k), *(len(str(row[k])) for row in summary)) for k in keys}
+    print()
+    print("  ".join(k.ljust(widths[k]) for k in keys))
+    for row in summary:
+        print("  ".join(str(row[k]).ljust(widths[k]) for k in keys))
+
+
+def write_summary_csv(path: Path, summary: list[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=list(summary[0]))
+        writer.writeheader()
+        writer.writerows(summary)
+
+
+# --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
 
@@ -227,9 +294,12 @@ def run(strategy: Strategy, client: LLMClient, cases: list[Case], delay: float) 
 
 def print_overview() -> None:
     configs, default = load_model_configs()
-    print("Strategies (src/sitt/strategies/):")
-    for name, s in available_strategies().items():
-        print(f"  {name:18} {s.description}")
+    print("Strategies (src/sitt/strategies/), by group (run a whole group with --group NAME):")
+    strategies = available_strategies()
+    for group, names in strategy_groups().items():
+        print(f"  [{group}]")
+        for name in names:
+            print(f"    {name:24} {strategies[name].description}")
     print("\nModels (models.toml):")
     for name, cfg in configs.items():
         marker = " (default)" if name == default else ""
@@ -240,7 +310,9 @@ def print_overview() -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluate prompting strategies on the SITT evaluation set.",
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    parser.add_argument("strategies", nargs="*", help="strategy names (default: all)")
+    parser.add_argument("strategies", nargs="*", help="strategy names (default: all, or all of --group)")
+    parser.add_argument("--group", nargs="+", metavar="GROUP",
+                        help="run all strategies of these groups, e.g. improved (see --list)")
     parser.add_argument("--model", nargs="+", default=[None], metavar="NAME",
                         help="one or more models from config/models.toml (default: the default model)")
     selection = parser.add_mutually_exclusive_group()
@@ -250,6 +322,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, help="only the first N cases (for quick tests)")
     parser.add_argument("--delay", type=float, default=0.0, help="seconds to wait between LLM calls")
     parser.add_argument("--out", type=Path, default=OUTPUT_DIR, help="output folder (default: output/)")
+    parser.add_argument("--csv", action="store_true",
+                        help="also write all hints of the run into one CSV per model, plus a summary CSV")
     parser.add_argument("--list", action="store_true", help="list strategies and models, then exit")
     args = parser.parse_args(argv)
 
@@ -258,7 +332,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     all_strategies = available_strategies()
-    names = args.strategies or list(all_strategies)
+    names = list(args.strategies)
+    if args.group:
+        groups = strategy_groups()
+        unknown_groups = [g for g in args.group if g not in groups]
+        if unknown_groups:
+            print(f"Unknown group: {', '.join(unknown_groups)}. Available: {', '.join(groups)}")
+            return 2
+        names += [n for g in args.group for n in groups[g] if n not in names]
+    names = names or list(all_strategies)
     unknown = [n for n in names if n not in all_strategies]
     if unknown:
         print(f"Unknown strategy: {', '.join(unknown)}. Available: {', '.join(all_strategies)}")
@@ -289,16 +371,29 @@ def main(argv: list[str] | None = None) -> int:
 
     started = datetime.now()
     stamp = started.strftime("%Y-%m-%d_%H%M")
+    # Subset runs get the subset name in the file name, so they are not mistaken for full runs.
+    suffix = f"_{args.subset}" if args.subset else ""
     for client in clients:
+        all_rows = []
         for name in names:
             strategy = all_strategies[name]
             print(f"\n{strategy.name} x {client.name}: {len(cases)} cases")
             rows = run(strategy, client, cases, args.delay)
-            # Subset runs get the subset name in the file name, so they are not mistaken for full runs.
-            suffix = f"_{args.subset}" if args.subset else ""
+            all_rows += rows
             path = args.out / client.name / f"{strategy.name}{suffix}_{stamp}.xlsx"
             write_workbook(path, strategy, client, rows, started, selection_text)
             print(f"  -> {path}")
+
+        summary = summarize(all_rows)
+        print_summary(summary)
+        if args.csv:
+            label = "_".join(args.group) if args.group else "run"
+            csv_path = args.out / client.name / f"{label}{suffix}_{stamp}.csv"
+            write_csv(csv_path, all_rows)
+            summary_path = csv_path.with_name(csv_path.stem + "_summary.csv")
+            write_summary_csv(summary_path, summary)
+            print(f"\n  CSV with all hints   -> {csv_path}")
+            print(f"  Summary per strategy -> {summary_path}")
     return 0
 
 

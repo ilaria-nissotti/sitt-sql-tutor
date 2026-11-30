@@ -12,6 +12,12 @@ is a strategy and is found automatically. A strategy file defines:
     def extract_hint(reply: str) -> str:     # optional
         '''Turn the LLM's reply into the hint shown to the student.'''
 
+    GROUP = "improved"                       # optional: run a group with `run_eval.py --group improved`
+                                             # (strategies without GROUP belong to "baseline")
+
+    def generate(ctx, llm) -> tuple[str, str]:   # optional, for strategies that need several LLM calls
+        '''Return (hint, full transcript). Call `llm.complete(messages)` as often as needed.'''
+
 To add a strategy: copy `zero_shot.py`, rename it, change NAME, DESCRIPTION and
 the prompt. Nothing else needs to change.
 """
@@ -37,6 +43,8 @@ class Strategy:
     build_messages: Callable[[HintContext], list[dict]]
     extract_hint: Callable[[str], str]
     settings: dict                     # the file's UPPERCASE settings, e.g. INCLUDE_SOLUTION, SCHEMA
+    group: str = "baseline"            # e.g. "improved"; select a group with run_eval.py --group
+    generate: Callable | None = None   # multi-call strategies: generate(ctx, llm) -> (hint, transcript)
 
 
 def _identity(reply: str) -> str:
@@ -49,7 +57,7 @@ def _settings(module) -> dict:
     Long texts such as prompts are left out.
     """
     return {k: v for k, v in vars(module).items()
-            if k.isupper() and k not in ("NAME", "DESCRIPTION")
+            if k.isupper() and k not in ("NAME", "DESCRIPTION", "GROUP")
             and isinstance(v, (bool, int, float, str)) and len(str(v)) <= 40}
 
 
@@ -64,6 +72,8 @@ def _load(module_name: str) -> Strategy:
         build_messages=module.build_messages,
         extract_hint=getattr(module, "extract_hint", _identity),
         settings=_settings(module),
+        group=getattr(module, "GROUP", "baseline"),
+        generate=getattr(module, "generate", None),
     )
 
 
@@ -80,6 +90,14 @@ def available_strategies() -> dict[str, Strategy]:
     return dict(sorted(found.items()))
 
 
+def strategy_groups() -> dict[str, list[str]]:
+    """{group: [strategy names]}, e.g. {"baseline": ["chain_of_thought", ...], "improved": [...]}."""
+    groups: dict[str, list[str]] = {}
+    for name, strategy in available_strategies().items():
+        groups.setdefault(strategy.group, []).append(name)
+    return groups
+
+
 def get_strategy(name: str) -> Strategy:
     """Look up one strategy by NAME."""
     strategies = available_strategies()
@@ -88,4 +106,4 @@ def get_strategy(name: str) -> Strategy:
     return strategies[name]
 
 
-__all__ = ["HintContext", "Strategy", "available_strategies", "get_strategy"]
+__all__ = ["HintContext", "Strategy", "available_strategies", "get_strategy", "strategy_groups"]

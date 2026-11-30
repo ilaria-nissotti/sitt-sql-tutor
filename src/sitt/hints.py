@@ -43,12 +43,36 @@ class HintResult:
     leak_suspected: bool = False
     leak_reason: str = ""
     error: str = ""                 # set if the LLM call failed
+    calls: int = 1                  # number of LLM calls (multi-step strategies make several)
+
+
+class _CountingLLM:
+    """Wraps an LLMClient for multi-call strategies: adds up tokens and keeps every prompt sent."""
+
+    def __init__(self, client: LLMClient):
+        self._client = client
+        self.name = client.name
+        self.config = client.config
+        self.messages: list[dict] = []
+        self.prompt_tokens = self.reply_tokens = self.calls = 0
+
+    def complete(self, messages: list[dict]) -> str:
+        self.calls += 1
+        if self.messages:
+            self.messages.append({"role": "system", "content": f"----- LLM call {self.calls} -----"})
+        self.messages += messages
+        reply = self._client.complete(messages)
+        self.prompt_tokens += self._client.last_usage.prompt
+        self.reply_tokens += self._client.last_usage.reply
+        return reply
 
 
 def generate_hint(task: Task, student_sql: str, check: CheckResult, strategy: Strategy,
                   client: LLMClient, previous_hints: tuple[str, ...] = ()) -> HintResult:
     """Ask the LLM for one hint using the given strategy. Never raises for API errors."""
     ctx = HintContext(task=task, student_sql=student_sql, check=check, previous_hints=previous_hints)
+    if strategy.generate is not None:
+        return _generate_multi_call(ctx, strategy, client)
     messages = strategy.build_messages(ctx)
 
     start = time.perf_counter()
@@ -65,6 +89,23 @@ def generate_hint(task: Task, student_sql: str, check: CheckResult, strategy: St
                       model=client.name, seconds=round(seconds, 2),
                       prompt_tokens=client.last_usage.prompt, reply_tokens=client.last_usage.reply,
                       leak_suspected=leak, leak_reason=reason, error=error)
+
+
+def _generate_multi_call(ctx: HintContext, strategy: Strategy, client: LLMClient) -> HintResult:
+    """For strategies with their own generate(ctx, llm): several LLM calls, tokens added up."""
+    llm = _CountingLLM(client)
+    start = time.perf_counter()
+    try:
+        hint, transcript = strategy.generate(ctx, llm)
+        error = ""
+    except LLMError as exc:
+        hint, transcript, error = "", "", str(exc)
+    seconds = time.perf_counter() - start
+    leak, reason = detect_leak(ctx.task, hint) if hint else (False, "")
+    return HintResult(hint=hint, raw_reply=transcript, messages=llm.messages, strategy=strategy.name,
+                      model=client.name, seconds=round(seconds, 2), prompt_tokens=llm.prompt_tokens,
+                      reply_tokens=llm.reply_tokens, leak_suspected=leak, leak_reason=reason, error=error,
+                      calls=llm.calls)
 
 
 # --------------------------------------------------------------------------- #
