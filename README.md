@@ -52,6 +52,8 @@ sitt-sql-tutor/
 │   ├── profile_store.py       keeps the progress profile in the student's browser
 │   ├── ui/                    shared Streamlit screens: practice.py (task, editor, tutor), style.py, student.py
 │   ├── components/            browser code: slide reading/matching, query editor, profile storage
+│   ├── stepper.py             runs a query clause by clause for the "Step through your query" screen
+│   ├── chat.py                Theory chat and "Ask about this task" (LLM answers as JSON, leak-checked)
 │   └── strategies/            one file per prompting strategy
 │       ├── common.py              shared pieces: tutor rules, case description
 │       ├── zero_shot.py           baseline
@@ -60,6 +62,10 @@ sitt-sql-tutor/
 │       ├── socratic.py            hint as guiding questions
 │       ├── _improved.py           shared pieces of the "improved" group (stricter rules, hint checks)
 │       └── diff_guided.py, self_check.py, ...   the "improved" strategies (see below)
+├── app/                   STUDENT APP in the full design (Home, Practice, Theory, Game, Step-through)
+│   ├── main.py                entry point: streamlit run app/main.py
+│   ├── ui.py                  shared look (CSS, top bar, tables, mobile layout)
+│   └── views/                 one file per screen; all data comes from src/sitt/
 ├── scripts/               PROGRAMS YOU RUN
 │   ├── sitt_app.py            THE STUDENT APP: Home, Practice, Theory, Game (pages in sitt_pages/)
 │   ├── app.py                 testing page for the team: any task with any model/strategy (Streamlit)
@@ -143,6 +149,21 @@ Four tabs, following our design PDF:
 **Progress** (XP, streak, badges) is computed from a list of events ("solved B1 without a hint on 2026-12-03") in `src/sitt/progress.py`. The events are kept in the student's own browser (`localStorage`), so they survive reloads; they are lost only in another browser, a private window, or when the browser data is cleared. Rules (XP values, mastery after 5 tasks without a hint, one freeze day per month) are constants at the top of `progress.py`.
 
 Hints use `SITT_MODEL` / `SITT_STRATEGY` (default `ollama-llama` / `self_check_ladder`). For the deployed app, set `SITT_MODEL` to a cloud model: ollama only runs on your own laptop.
+
+### The student app in the full design
+
+```bash
+streamlit run app/main.py
+```
+
+The same features as `scripts/sitt_app.py`, drawn in the layout of the design PDF, plus the screens that only exist here:
+
+- **Practice:** task, query editor with marks, result and "How your query runs" in the middle, tutor with the three hint levels on the right; schema and sample rows below. "Ask about this task" chat in the tutor (answers are leak-checked, `sitt.chat`).
+- **Step through your query:** runs the query clause by clause (FROM → WHERE → GROUP BY → HAVING → SELECT) and shows the rows after each step (`sitt.stepper`, no LLM).
+- **Theory:** concept cards, check-yourself questions and slides as in `sitt_app.py`, plus a theory chat (`sitt.chat`, does not read the slides).
+- Works on phones and tablets (the layout wraps; tables become cards on phones).
+
+All data and rules come from `src/sitt/` (units, progress, hints, slides), so both apps show the same progress: it is the same profile in the browser.
 
 ## Testing single tasks in the browser
 
