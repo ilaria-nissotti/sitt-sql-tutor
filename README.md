@@ -211,7 +211,7 @@ The `improved` strategies use [src/sitt/diagnosis.py](src/sitt/diagnosis.py), wh
 
 Strategies that need several LLM calls define `generate(ctx, llm)` instead of only `build_messages()`; set `GROUP = "..."` in a strategy file to put it in a group.
 
-**Subsets.** `--subset screening` runs 10 representative tasks (30 wrong queries) instead of all 90 cases, about a third of the tokens. It's meant for comparing models cheaply before the detailed strategy work. Subsets are defined in `TASK_SUBSETS` in [src/sitt/tasks.py](src/sitt/tasks.py); add your own there. Subset runs get the subset name in the file name (e.g. `zero_shot_screening_2026-11-24_1430.xlsx`), and every file's "Run Info" sheet lists which cases were included.
+**Subsets.** `--subset screening` runs 10 representative tasks (30 wrong queries) instead of all 90 cases, about a third of the tokens. It's meant for comparing models cheaply before the detailed strategy work. `--subset quick` is half of it: 5 of those tasks (15 wrong queries: join conditions, an SQL error with GROUP BY/HAVING, NOT EXISTS, ties with LIMIT, integer division), for an even faster model comparison. Subsets are defined in `TASK_SUBSETS` in [src/sitt/tasks.py](src/sitt/tasks.py); add your own there. Subset runs get the subset name in the file name (e.g. `zero_shot_screening_2026-11-24_1430.xlsx`), and every file's "Run Info" sheet lists which cases were included.
 
 ### Output
 
@@ -274,6 +274,33 @@ python scripts/rating.py summarize     # reveals the models and compares them
 Options:
 - `--subset all` rates full runs instead of screening runs; `--models` / `--strategies` limit what's included.
 - **Adding a model later** without rating twice: `python scripts/rating.py create --keep-ratings output/rating/<old sheet>.xlsx` copies your existing ratings into the new sheet, so only the new hints are empty.
+
+---
+
+## Picking the model with an AI judge
+
+We pick the model **before** designing the final prompting strategy, so all models are compared with the same simple strategy (`zero_shot`: one call per hint, no help from code). [scripts/judge.py](scripts/judge.py) ranks them by **response time, tokens and price**; an AI judge checks hint quality as a hurdle.
+
+| Criterion | Scale | How |
+|---|---|---|
+| Correct | Pass/Fail | judge: is it factually correct (SQL, schema, query)? |
+| No solution | Pass/Fail | judge: does it avoid giving away the solution? |
+| Gold standard match | 0–2 | judge: how close is it to the expert explanation? |
+| Misconception | 0–2 | judge: does it address the specific error in thinking? |
+| Consistency | 0–2 | judge compares the hints of the repeated runs of the same case |
+| Response time | seconds | measured during the runs, averaged over all runs |
+| Tokens | per hint | prompt + reply tokens, averaged over all runs |
+| Price | $ per hint | tokens × `price_input` / `price_output` in `config/models.toml` |
+
+**Decision rule:** 1. exclude models with < 90% Pass on Correct or No solution (quality hurdle); 2. rank the rest by their **average position on response time, tokens per hint and price per hint** (each counts equally; 1 = fastest / fewest tokens / cheapest; equal values share a position, e.g. two free models are both 1st on price); 3. same average position: the higher quality score (mean of Gold standard and Misconception) wins.
+
+```bash
+# run 3 times, ideally at different times of day (Consistency, reliable times)
+python scripts/run_eval.py zero_shot --subset quick --model groq-gpt-oss groq-gpt-oss-20b groq-qwen openai-mini claude-haiku --delay 4
+python scripts/judge.py --subset quick --strategies zero_shot    # judge: claude-sonnet (default)
+```
+
+It writes `output/judge/judge_<subset>_<date>_<time>.xlsx` (and the Decision table as `.csv`) with the sheets **Decision** (per model: rank, average position, response time, tokens per hint, price per 1M tokens, price per 1000 hints, total tokens and price per run, the position on each factor and the judge's scores; winner in green, excluded models in grey), **Judgements** (every hint of the newest run with the judge's scores and reason), **Consistency** and **Criteria**, and prints the ranking. Verdicts are cached in `output/judge/cache.jsonl`, so a second run (e.g. after adding a model) only pays for new hints. The judge must be a model that doesn't train on our data and isn't one of the compared models (it may favour its own hints). Spot-check some judgements before trusting the hurdle. Once the final strategy exists, re-test the top 2 models with it.
 
 ---
 

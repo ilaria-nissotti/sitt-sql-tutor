@@ -10,7 +10,8 @@
 #   model        the provider's model name (check the provider's docs; names change)
 #   api_key_env  name of the variable in your .env file that holds the API key
 #                (leave it out for local models that need no key)
-#   temperature  0 = most predictable, higher = more varied (optional, default 0.2)
+#   temperature  0 = most predictable, higher = more varied (optional, default 0.2).
+#                "default" = don't send it, for models that reject it (e.g. Claude Haiku 5.5)
 #   max_tokens   upper limit for the reply length (optional, default 800)
 #   reasoning_effort  for reasoning models only: "low", "medium" or "high" (optional).
 #                These models think in hidden tokens that count against your quota;
@@ -19,6 +20,8 @@
 #                Models without it are blocked with an error message. Set it only after checking
 #                the provider's data terms. To use a blocked model anyway (e.g. for an evaluation
 #                run without student data), set SITT_ALLOW_TRAINING=1 in .env.
+#   price_input / price_output  USD per 1M prompt / reply tokens (optional, default 0 = free).
+#                Only used to compare costs in scripts/judge.py; check the provider's price page.
 #
 # API keys never go in this file: put them in .env (see .env.example).
 
@@ -90,6 +93,8 @@ no_training = false   # true only after turning off "providers that may train" i
 base_url = "https://api.openai.com/v1"
 model = "gpt-4.1-mini"
 api_key_env = "OPENAI_API_KEY"
+price_input = 0.40
+price_output = 1.60
 no_training = true    # OpenAI does not train on API data by default
 
 # --- Anthropic Claude (paid, via its OpenAI-compatible endpoint) ------------
@@ -97,7 +102,21 @@ no_training = true    # OpenAI does not train on API data by default
 base_url = "https://api.anthropic.com/v1/"
 model = "claude-haiku-5-5"
 api_key_env = "ANTHROPIC_API_KEY"
+temperature = "default"   # Haiku 5.5 rejects a custom temperature
+price_input = 0.10
+price_output = 0.50
 no_training = true    # Anthropic does not train on API data by default
+
+# Stronger, pricier Claude model. Default judge in scripts/judge.py (rates the hints of the other models).
+[models.claude-sonnet]
+base_url = "https://api.anthropic.com/v1/"
+model = "claude-sonnet-5-5"
+api_key_env = "ANTHROPIC_API_KEY"
+temperature = "default"   # Sonnet 5.5 rejects a custom temperature
+max_tokens = 4000         # room for its hidden reasoning before the JSON verdict
+no_training = true        # Anthropic does not train on API data by default
+price_input = 2.00
+price_output = 10.00
 
 # --- Ollama (runs locally, free, nothing leaves your computer) --------------
 # Install Ollama, then run e.g. `ollama pull llama3.1:8b`.

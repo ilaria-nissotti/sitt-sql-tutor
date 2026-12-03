@@ -99,8 +99,14 @@ def _read_rows(path: Path, sheet: str) -> list[dict]:
 def find_result_files(subset: str, models: list[str] | None,
                       strategies: list[str] | None) -> dict[tuple[str, str], Path]:
     """Newest results file per (model, strategy). subset="all" means full runs (no subset in the name)."""
-    newest: dict[tuple[str, str], tuple[str, Path]] = {}
-    for model_dir in sorted(p for p in OUTPUT_DIR.iterdir() if p.is_dir() and p.name != "rating"):
+    return {key: paths[0] for key, paths in find_all_result_files(subset, models, strategies).items()}
+
+
+def find_all_result_files(subset: str, models: list[str] | None,
+                          strategies: list[str] | None) -> dict[tuple[str, str], list[Path]]:
+    """All results files per (model, strategy), newest first (repeated runs, e.g. for consistency)."""
+    runs: dict[tuple[str, str], list[tuple[str, Path]]] = defaultdict(list)
+    for model_dir in sorted(p for p in OUTPUT_DIR.iterdir() if p.is_dir() and p.name not in ("rating", "judge")):
         model = model_dir.name
         if model == "offline" or (models and model not in models):
             continue
@@ -119,10 +125,8 @@ def find_result_files(subset: str, models: list[str] | None,
                 strategy = rest[: -len(subset) - 1]
             if strategies and strategy not in strategies:
                 continue
-            key = (model, strategy)
-            if key not in newest or match.group("stamp") > newest[key][0]:
-                newest[key] = (match.group("stamp"), path)
-    return {key: path for key, (_, path) in sorted(newest.items())}
+            runs[(model, strategy)].append((match.group("stamp"), path))
+    return {key: [path for _, path in sorted(found, reverse=True)] for key, found in sorted(runs.items())}
 
 
 def _known_subsets() -> list[str]:

@@ -40,10 +40,12 @@ class ModelConfig:
     model: str = ""                 # provider's model name
     base_url: str | None = None
     api_key_env: str | None = None  # name of the .env variable holding the key
-    temperature: float = 0.2
+    temperature: float | str = 0.2  # "default" = don't send it (some models, e.g. Claude Haiku 5.5, reject it)
     max_tokens: int = 800           # upper limit for the reply (incl. hidden reasoning)
     reasoning_effort: str | None = None  # "low" | "medium" | "high" for reasoning models (e.g. gpt-oss)
     no_training: bool = False       # True only if the provider does not train on what we send (see models.toml)
+    price_input: float = 0.0        # USD per 1M prompt tokens (0 = free); used by scripts/judge.py
+    price_output: float = 0.0       # USD per 1M reply tokens
 
 
 def training_allowed() -> bool:
@@ -148,7 +150,9 @@ class LLMClient:
 
         from openai import APIConnectionError, APIStatusError, APITimeoutError, RateLimitError
 
-        options = {"temperature": self.config.temperature, "max_tokens": self.config.max_tokens}
+        options = {"max_tokens": self.config.max_tokens}
+        if self.config.temperature != "default":
+            options["temperature"] = self.config.temperature
         if self.config.reasoning_effort:
             options["reasoning_effort"] = self.config.reasoning_effort
 

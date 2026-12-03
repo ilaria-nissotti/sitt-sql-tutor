@@ -77,6 +77,9 @@ TASK_SUBSETS: dict[str, tuple[str, ...]] = {
     # cheaply: CASE, EXISTS/INTERSECT, join conditions, HAVING + NOT EXISTS, an SQL error,
     # NOT EXISTS, two-level aggregation with an error, ties with LIMIT, integer division, UPDATE.
     "screening": ("E2", "E3", "E5", "E6", "E10", "E13", "E16", "E18", "E20", "E29"),
+    # 5 of the screening tasks (15 wrong queries), for a faster model comparison: join conditions,
+    # an SQL error with GROUP BY/HAVING, NOT EXISTS, ties with LIMIT, integer division (difficulty 4-7).
+    "quick": ("E5", "E10", "E13", "E18", "E20"),
 }
 
 
