@@ -1,0 +1,11 @@
+{
+  "_comment": "Badges besides the one per unit (those come from units.json, field 'badge'). type: solved (n tasks solved), streak (n days in a row), no_hint_row (n tasks in a row without a hint), checks (n check-yourself questions answered right), all_units (every unit with tasks mastered).",
+  "badges": [
+    {"id": "first_query",  "name": "First query",     "type": "solved",      "n": 1,  "icon": "🎯", "text": "Solve your first task"},
+    {"id": "ten_down",     "name": "Ten down",        "type": "solved",      "n": 10, "icon": "🔟", "text": "Solve 10 tasks"},
+    {"id": "streak_7",     "name": "7-day streak",    "type": "streak",      "n": 7,  "icon": "🔥", "text": "Practise 7 days in a row"},
+    {"id": "no_hint_hero", "name": "No-hint hero",    "type": "no_hint_row", "n": 10, "icon": "⚡", "text": "Solve 10 tasks in a row without a hint"},
+    {"id": "bookworm",     "name": "Bookworm",        "type": "checks",      "n": 10, "icon": "📚", "text": "Answer 10 check-yourself questions right"},
+    {"id": "finisher",     "name": "Course finisher", "type": "all_units",   "n": 0,  "icon": "🏆", "text": "Master every unit"}
+  ]
+}

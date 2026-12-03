@@ -1,0 +1,29 @@
+{
+  "_comment": "The topics (units) of the course, in teaching order. Every concept of concepts.json belongs to exactly one unit. A task belongs to the highest unit among its concepts. 'badge' is the badge for mastering the unit.",
+  "units": [
+    {"id": 1,  "name": "SELECT and FROM",            "short": "SELECT and FROM",  "badge": "SELECT Starter",
+     "concepts": ["SELECT_BASICS"]},
+    {"id": 2,  "name": "WHERE and predicates",       "short": "WHERE",            "badge": "WHERE Pro",
+     "concepts": ["WHERE_FILTER", "LIKE_PATTERN", "IN_BETWEEN"]},
+    {"id": 3,  "name": "NULL values",                "short": "NULL values",      "badge": "NULL Navigator",
+     "concepts": ["NULL_HANDLING"]},
+    {"id": 4,  "name": "Joins",                      "short": "Joins",            "badge": "JOIN Master",
+     "concepts": ["INNER_JOIN", "OUTER_JOIN", "SELF_JOIN"]},
+    {"id": 5,  "name": "Set operations and sorting", "short": "Set operations",   "badge": "Set Sorter",
+     "concepts": ["SET_OPERATIONS", "ORDER_BY", "DISTINCT", "LIMIT"]},
+    {"id": 6,  "name": "Nested queries",             "short": "Nested queries",   "badge": "Subquery Diver",
+     "concepts": ["SUBQUERY", "CORRELATED_SUBQUERY", "EXISTS"]},
+    {"id": 7,  "name": "Aggregate functions",        "short": "Aggregates",       "badge": "Aggregator",
+     "concepts": ["AGGREGATES", "COUNT_DISTINCT", "CASE_WHEN", "INTEGER_DIVISION"]},
+    {"id": 8,  "name": "GROUP BY and HAVING",        "short": "GROUP BY, HAVING", "badge": "Group Leader",
+     "concepts": ["GROUP_BY", "HAVING"]},
+    {"id": 9,  "name": "Views and WITH",             "short": "Views and WITH",   "badge": "View Builder",
+     "concepts": ["CTE", "VIEW"]},
+    {"id": 10, "name": "Recursive queries",          "short": "Recursive queries","badge": "Recursion Ranger",
+     "concepts": ["RECURSIVE_CTE"]},
+    {"id": 11, "name": "Changing data",              "short": "Changing data",    "badge": "Data Changer",
+     "concepts": ["DML"]},
+    {"id": 12, "name": "Tables and constraints",     "short": "Tables, constraints", "badge": "Table Architect",
+     "concepts": ["DDL_KEYS"]}
+  ]
+}
