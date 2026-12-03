@@ -75,7 +75,6 @@ class PracticeOptions:
     compare_models: tuple[str, ...] = ()
     # Testing: settings that override config/models.toml for every model, e.g. (("temperature", 0.7),).
     model_settings: tuple[tuple[str, object], ...] = ()
-    again_count: int = 3                     # testing: "Ask again" asks the last hint this often per model
 
 
 @st.cache_resource(show_spinner=False)
@@ -679,7 +678,7 @@ def _ask_models_in_parallel(task: Task, state: dict, check: CheckResult, opts: P
 
 
 def _ask_again(task: Task, state: dict, opts: PracticeOptions) -> None:
-    """Ask the last hint again, `opts.again_count` times per model, with the current settings.
+    """Ask the last hint once more per model, with the current settings.
 
     Same query and same earlier hints as the original, so only the model's randomness (and any changed
     settings) make the difference. These extra hints don't count as hints used.
@@ -687,7 +686,7 @@ def _ask_again(task: Task, state: dict, opts: PracticeOptions) -> None:
     last = state["hints"][-1]
     sql = last["sql"]
     found = _ask_in_parallel(task, sql, check_query(task, sql), state["hints"][:-1], opts,
-                             list(last["compare"]), repeats=opts.again_count)
+                             list(last["compare"]))
     for model, results in found.items():
         last.setdefault("again", {}).setdefault(model, []).extend(results)
     st.rerun()
@@ -722,7 +721,7 @@ def _model_comparison(task: Task, state: dict, opts: PracticeOptions) -> None:
                       unsafe_allow_html=True)
         last = state["hints"][-1]
         if "compare" in last and again.button(
-                f"🔁 Ask hint {len(state['hints'])} again ×{opts.again_count}", width="stretch",
+                f"🔁 Ask hint {len(state['hints'])} again", width="stretch",
                 key=f"again_{task.id}",
                 help="Same query, same earlier hints, current strategy and model settings. Shows how much "
                      "the hints vary (e.g. with a higher temperature). Doesn't count as a hint used."):

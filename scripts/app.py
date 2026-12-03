@@ -10,7 +10,7 @@ reference solution and the prompt. With "Compare models" on, every hint is asked
 models at the same time and their hints are shown side by side under the screen. The strategy
 "custom (write your own)" lets you type the system prompt in the sidebar (not saved anywhere).
 "Model settings" overrides temperature, top P, maximum length, penalties, reasoning effort and seed for
-all models, and "Ask again" under the compared hints asks the last hint several times to show the spread.
+all models, and "Ask again" under the compared hints asks the last hint once more per model.
 The practice screen itself is shared (sitt/ui/practice.py).
 """
 
@@ -123,8 +123,8 @@ def model_settings_now() -> tuple:
     return tuple(chosen)
 
 
-def model_settings_editor(models: list[str]) -> tuple[tuple, int]:
-    """A checkbox per setting; ticked = a slider to change it. Returns (overrides, 'Ask again' repeats)."""
+def model_settings_editor(models: list[str]) -> tuple:
+    """A checkbox per setting; ticked = a slider to change it. Returns the overrides."""
     if st.button("Reset to the models' own settings", width="stretch"):
         for key, *_ in SETTINGS + [("reasoning_effort",)]:
             st.session_state[f"use_{key}"] = False
@@ -149,10 +149,7 @@ def model_settings_editor(models: list[str]) -> tuple[tuple, int]:
         st.session_state.setdefault("setting_reasoning_effort", REASONING[0])
         st.radio("Reasoning effort", REASONING, key="setting_reasoning_effort", horizontal=True,
                  label_visibility="collapsed")
-    st.divider()
-    again = st.slider("'Ask again' repeats per model", 1, 5, 3,
-                      help="The 'Ask again' button under the hints asks the last hint this often per model.")
-    return model_settings_now(), again
+    return model_settings_now()
 
 
 tasks = list(load_tasks())
@@ -212,7 +209,7 @@ with st.sidebar:
 
     # A fixed title: a title that changes makes Streamlit redraw the section closed after every change.
     with st.expander("Model settings"):
-        model_settings, again_count = model_settings_editor(compare_models or [model_name])
+        model_settings = model_settings_editor(compare_models or [model_name])
     st.caption(f"Model settings: {settings_label(model_settings)}" if model_settings
                else "Model settings: the models' own")
 
@@ -230,4 +227,4 @@ st.markdown(f'<p class="sitt-kicker">{html.escape(DATABASES[task.db_id].title)} 
 render_practice(task, PracticeOptions(
     slide_map=slide_map, model_name=model_name, strategy=strategy, testing=True,
     show_solution=show_solution, show_prompt=show_prompt, compare_models=tuple(compare_models),
-    model_settings=model_settings, again_count=again_count))
+    model_settings=model_settings))
