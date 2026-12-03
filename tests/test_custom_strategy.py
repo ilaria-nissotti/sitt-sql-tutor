@@ -5,8 +5,7 @@ import pytest
 from sitt.checker import check_query
 from sitt.hints import generate_hint
 from sitt.llm import LLMClient
-from sitt.strategies import available_strategies
-from sitt.strategies._custom import RULES, custom_strategy, split_rules, system_prompt_of
+from sitt.strategies._custom import CLOSING, RULES, custom_strategy
 from sitt.strategies._improved import STRICT_RULES
 from sitt.strategies.common import HintContext
 from sitt.tasks import load_tasks
@@ -20,25 +19,30 @@ def _ctx(previous=()):
     return HintContext(task=task, student_sql=WRONG, check=check_query(task, WRONG), previous_hints=previous)
 
 
-def test_custom_prompt_is_the_system_message_and_the_case_follows():
-    messages = custom_strategy("Only ask questions.", closing="Go.", rules="none").build_messages(_ctx(("Look at the join.",)))
+def test_your_prompt_is_the_system_message_and_the_case_follows():
+    messages = custom_strategy("Only ask questions.", rules="none").build_messages(_ctx(("Look at the join.",)))
     assert messages[0] == {"role": "system", "content": "Only ask questions."}
     user = messages[1]["content"]
     assert TASKS["E5"].text in user and WRONG in user and "Look at the join." in user
     assert TASKS["E5"].gold_sql in user
-    assert user.endswith("Go.")
+    assert user.endswith(CLOSING)
 
 
-def test_without_solution_schema_or_system_prompt():
-    messages = custom_strategy("  ", include_solution=False, schema="none", rules="none").build_messages(_ctx())
+def test_schema_has_the_tables_of_solution_and_query_with_keys_and_values():
+    user = custom_strategy("x").build_messages(_ctx())[-1]["content"]
+    assert "## Database schema" in user
+    assert "Ranking(" in user and "Ceremony(" in user          # used by the solution / the query
+    assert "Category(" not in user                             # used by neither
+    assert "NoAward" in user and "->" in user                  # allowed values, foreign keys
+
+
+def test_without_solution_and_without_system_prompt():
+    messages = custom_strategy("  ", rules="none", include_solution=False).build_messages(_ctx())
     assert [m["role"] for m in messages] == ["user"]
     assert TASKS["E5"].gold_sql not in messages[0]["content"]
-    assert "## Database schema" not in messages[0]["content"]
 
 
-def test_unknown_schema_mode_or_rules_are_refused():
-    with pytest.raises(ValueError):
-        custom_strategy("x", schema="everything")
+def test_unknown_rules_are_refused():
     with pytest.raises(ValueError):
         custom_strategy("x", rules="MY_RULES")
 
@@ -54,28 +58,8 @@ def test_only_rules_and_no_own_prompt():
     assert system == STRICT_RULES
 
 
-@pytest.mark.parametrize("rules", list(RULES))
-def test_split_rules_undoes_custom_strategy(rules):
-    system = custom_strategy("Only ask questions.", rules=rules).build_messages(_ctx())[0]["content"]
-    assert split_rules(system) == (rules, "Only ask questions.")
-
-
-def test_copied_strategies_keep_their_rules():
-    strategies = available_strategies()
-    assert split_rules(system_prompt_of(strategies["zero_shot"], TASKS["E5"])) == ("SYSTEM_RULES", "")
-    assert split_rules(system_prompt_of(strategies["self_check"], TASKS["E5"]))[0] == "STRICT_RULES"
-
-
 def test_custom_strategy_generates_a_hint():
     task = TASKS["E5"]
     result = generate_hint(task, WRONG, check_query(task, WRONG), custom_strategy("Ask one question."),
                            LLMClient.from_name("offline"))
     assert result.strategy == "custom" and result.hint and not result.error
-
-
-@pytest.mark.parametrize("name", sorted(available_strategies()))
-@pytest.mark.parametrize("task_id", ["E5", next(t.id for t in TASKS.values() if t.kind == "dml")])
-def test_every_strategy_can_be_a_starting_point(name, task_id):
-    """'Copy its system prompt' works before any query was checked, also for UPDATE tasks."""
-    prompt = system_prompt_of(available_strategies()[name], TASKS[task_id])
-    assert isinstance(prompt, str)

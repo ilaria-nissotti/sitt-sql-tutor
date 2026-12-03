@@ -30,12 +30,9 @@ from sitt.database import DATABASES  # noqa: E402
 from sitt.llm import load_model_configs  # noqa: E402
 from sitt.slide_picker import slide_map_error, slide_picker  # noqa: E402
 from sitt.strategies import available_strategies  # noqa: E402
-from sitt.strategies._custom import (DEFAULT_CLOSING, RULES, custom_strategy, split_rules,  # noqa: E402
-                                     system_prompt_of)
-from sitt.strategies.common import SCHEMA_MODES  # noqa: E402
+from sitt.strategies._custom import RULES, custom_strategy  # noqa: E402
 from sitt.tasks import load_tasks  # noqa: E402
-from sitt.ui.practice import (PracticeOptions, render_practice, reset_task, settings_label,  # noqa: E402
-                              task_state)
+from sitt.ui.practice import PracticeOptions, render_practice, reset_task, settings_label  # noqa: E402
 from sitt.ui.style import inject_css, pill, top_bar  # noqa: E402
 
 # Preselected in the sidebar (they can still be changed there). Override without editing the code
@@ -54,20 +51,12 @@ RULE_LABELS = {"none": "None (only your prompt)", "SYSTEM_RULES": "SYSTEM_RULES 
                "STRICT_RULES": "STRICT_RULES (stricter)"}
 
 
-def custom_prompt_editor(task) -> object:
+def custom_prompt_editor() -> object:
     """Sidebar fields for the custom strategy; returns it built from what is typed there.
 
     The text stays while the page is open (also across tasks); it is not saved anywhere.
     """
     with st.container(border=True):
-        start = st.selectbox("Start from", list(strategies), key="custom_start",
-                             index=list(strategies).index("zero_shot") if "zero_shot" in strategies else 0,
-                             help="Copies this strategy's system prompt into the box below, to change it.")
-        if st.button("Copy its system prompt", width="stretch"):
-            state = task_state(task)
-            # The strategy's prewritten rules go to the choice below, the rest into the box.
-            st.session_state["custom_rules"], st.session_state["custom_system"] = split_rules(system_prompt_of(
-                strategies[start], task, state["checked_sql"], state["check"]))
         st.session_state.setdefault("custom_rules", "SYSTEM_RULES")
         rules = st.radio("Prewritten rules before your prompt", list(RULES), key="custom_rules",
                          format_func=RULE_LABELS.get,
@@ -77,21 +66,18 @@ def custom_prompt_editor(task) -> object:
         if RULES[rules]:
             with st.expander(f"Show {rules}"):
                 st.text(RULES[rules])
-        system = st.text_area("Your prompt", key="custom_system", height=260,
+        prompt = st.text_area("Your prompt", key="custom_system", height=260,
                               placeholder="Your own instructions, e.g. 'Ask exactly one question that points at "
                                           "the wrong part of the query.'",
                               help="Added after the prewritten rules. Both empty = no system message.")
-        closing = st.text_area("End of the message", value=DEFAULT_CLOSING, key="custom_closing", height=70,
-                               help="Added after the case, as the last line the model reads.")
         include_solution = st.checkbox("Give the model the reference solution", value=True,
                                        key="custom_solution",
                                        help="Helps it find the real mistake, but it may then give it away.")
-        schema = st.selectbox("Database schema in the prompt", SCHEMA_MODES, key="custom_schema",
-                              help="relevant = only the tables the queries use (fewest tokens)")
-        st.caption("Added automatically after your prompt: exercise, schema, the student's query, "
-                   "the checker result and the hints already given. Tick 'Show the prompt of the last "
-                   "hint' under Testing tools to see exactly what was sent.")
-    return custom_strategy(system, closing, include_solution, schema, rules)
+        st.caption("Added automatically after your prompt: the exercise, the tables it uses (keys, column "
+                   "meanings, allowed values), the student's query, the checker result, the hints already "
+                   "given and 'Reply with the hint only'. Tick 'Show the prompt of the last hint' under "
+                   "Testing tools to see exactly what was sent.")
+    return custom_strategy(prompt, rules, include_solution)
 
 
 # Model settings that can override config/models.toml on this page:
@@ -202,7 +188,7 @@ with st.sidebar:
                                  index=strategy_names.index(DEFAULT_STRATEGY) if DEFAULT_STRATEGY in strategy_names else 0,
                                  help=f"'{CUSTOM}' = write your own prompt here in the sidebar")
     if strategy_name == CUSTOM:
-        strategy = custom_prompt_editor(task)
+        strategy = custom_prompt_editor()
     else:
         strategy = strategies[strategy_name]
         st.caption(strategy.description)

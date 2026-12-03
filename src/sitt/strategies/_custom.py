@@ -1,24 +1,29 @@
 """A strategy written on the testing page instead of in a file ("custom" in the strategy list).
 
-    strategy = custom_strategy("You are a tutor ...", include_solution=False)
+    strategy = custom_strategy("Ask exactly one question ...", rules="STRICT_RULES")
     generate_hint(task, sql, check, strategy, client)
 
-The team writes the system prompt, optionally after prewritten rules (SYSTEM_RULES or STRICT_RULES); the case (exercise, schema, query, checker result, earlier hints
-and optionally the reference solution) is filled in by `describe_case`, as in zero_shot. The file
-name starts with "_", so this is not loaded as a strategy of its own and the evaluation scripts
+The team writes the system prompt, optionally after prewritten rules (SYSTEM_RULES or STRICT_RULES).
+The case is filled in by `describe_case`, as in zero_shot: the exercise, the schema of the tables it
+uses, the student's query, the checker result, the earlier hints and, if chosen, the reference solution.
+
+The schema is always "relevant": one line per table with keys, column meanings and allowed values,
+only for the tables of the reference solution or the student's query (~100 tokens instead of ~420 for
+the full schema, without losing anything the hint needs).
+
+The file name starts with "_", so this is not loaded as a strategy of its own and the evaluation scripts
 don't see it: to evaluate a custom prompt, copy it into a strategy file (see PROMPT_TESTING_GUIDE.md).
 """
 
 from __future__ import annotations
 
-from sitt.checker import check_query
 from sitt.strategies import Strategy
 from sitt.strategies._improved import STRICT_RULES
-from sitt.strategies.common import SCHEMA_MODES, SYSTEM_RULES, HintContext, describe_case
-from sitt.tasks import Task
+from sitt.strategies.common import SYSTEM_RULES, HintContext, describe_case
 
 NAME = "custom"
-DEFAULT_CLOSING = "Write the hint now. Reply with the hint only."
+SCHEMA = "relevant"
+CLOSING = "Write the hint now. Reply with the hint only."   # keeps models from adding a preamble
 
 # Prewritten rules that can be put in front of your own prompt.
 #   SYSTEM_RULES  the standard tutor rules (common.py), used by zero_shot, few_shot, chain_of_thought, socratic
@@ -26,27 +31,14 @@ DEFAULT_CLOSING = "Write the hint now. Reply with the hint only."
 RULES = {"none": "", "SYSTEM_RULES": SYSTEM_RULES, "STRICT_RULES": STRICT_RULES}
 
 
-def split_rules(prompt: str) -> tuple[str, str]:
-    """(name of the prewritten rules the prompt starts with, the rest), e.g. for a copied strategy prompt."""
-    for name in ("STRICT_RULES", "SYSTEM_RULES"):   # STRICT_RULES starts with SYSTEM_RULES: check it first
-        if prompt.startswith(RULES[name]):
-            return name, prompt[len(RULES[name]):].strip()
-    return "none", prompt.strip()
-
-
-def custom_strategy(system_prompt: str, closing: str = DEFAULT_CLOSING, include_solution: bool = True,
-                    schema: str = "relevant", rules: str = "SYSTEM_RULES") -> Strategy:
-    """A Strategy whose system prompt is `rules` + the given text; the user message is the case + `closing`."""
-    if schema not in SCHEMA_MODES:
-        raise ValueError(f"Unknown schema mode '{schema}'. Use one of {SCHEMA_MODES}.")
+def custom_strategy(prompt: str, rules: str = "SYSTEM_RULES", include_solution: bool = True) -> Strategy:
+    """A Strategy whose system prompt is `rules` + `prompt`; the user message is the case."""
     if rules not in RULES:
         raise ValueError(f"Unknown rules '{rules}'. Use one of {list(RULES)}.")
-    system = "\n\n".join(part for part in (RULES[rules], system_prompt.strip()) if part)
+    system = "\n\n".join(part for part in (RULES[rules], prompt.strip()) if part)
 
     def build_messages(ctx: HintContext) -> list[dict]:
-        user = describe_case(ctx, include_solution=include_solution, schema=schema)
-        if closing.strip():
-            user += "\n\n" + closing.strip()
+        user = describe_case(ctx, include_solution=include_solution, schema=SCHEMA) + "\n\n" + CLOSING
         messages = [{"role": "user", "content": user}]
         if system:
             messages.insert(0, {"role": "system", "content": system})
@@ -57,16 +49,6 @@ def custom_strategy(system_prompt: str, closing: str = DEFAULT_CLOSING, include_
         description="Your own prompt, written on this page.",
         build_messages=build_messages,
         extract_hint=lambda reply: reply.strip(),
-        settings={"INCLUDE_SOLUTION": include_solution, "SCHEMA": schema, "RULES": rules},
+        settings={"INCLUDE_SOLUTION": include_solution, "SCHEMA": SCHEMA, "RULES": rules},
         group="custom",
     )
-
-
-def system_prompt_of(strategy: Strategy, task: Task, student_sql: str = "", check=None) -> str:
-    """The system prompt(s) an existing strategy sends for this task, as a starting point to edit.
-
-    Without a checked query, a placeholder query is used: most system prompts don't depend on it.
-    """
-    sql = student_sql or "SELECT 1"
-    ctx = HintContext(task=task, student_sql=sql, check=check or check_query(task, sql))
-    return "\n\n".join(m["content"] for m in strategy.build_messages(ctx) if m["role"] == "system")
