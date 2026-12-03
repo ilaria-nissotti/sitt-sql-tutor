@@ -1,4 +1,4 @@
-# Streamlit settings for scripts/app.py (read when you run `streamlit run` from the repo root).
+# Streamlit settings for scripts/sitt_app.py and scripts/app.py (read when you run `streamlit run` from the repo root).
 [theme]
 base = "light"
 primaryColor = "#0b2fa0"          # SITT blue from the design
@@ -8,3 +8,6 @@ textColor = "#11151c"
 
 [browser]
 gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"          # hides the "Deploy" button and developer menu items

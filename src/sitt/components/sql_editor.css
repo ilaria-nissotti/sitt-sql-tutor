@@ -1,0 +1,31 @@
+.sql-root { font-family: "Source Sans Pro", "Source Sans 3", system-ui, sans-serif; }
+.sql-label { font-size: 14px; color: #31333f; margin-bottom: 6px; }
+
+.sql-wrap { position: relative; border-radius: 8px; background: #11151c; overflow: hidden; }
+
+/* Backdrop and textarea must have exactly the same box, font and wrapping. */
+.sql-backdrop, .sql-input {
+  position: absolute; inset: 0; margin: 0; box-sizing: border-box;
+  padding: 12px 14px; border: 1px solid transparent; border-radius: 8px;
+  font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: 15px; line-height: 1.9;
+  letter-spacing: normal; tab-size: 4;
+  white-space: pre-wrap; overflow-wrap: break-word; word-break: normal;
+  overflow-y: auto;
+}
+.sql-backdrop { color: transparent; pointer-events: none; overflow: hidden; }
+.sql-backdrop mark {
+  color: transparent; background: rgba(250, 204, 21, 0.28); border-radius: 3px;
+  box-shadow: inset 0 -2px 0 #facc15; position: relative;
+}
+/* The number sits above the mark without taking space, so the text stays aligned. */
+.sql-backdrop mark::after {
+  content: attr(data-n); position: absolute; right: -4px; top: -0.8em;
+  color: #facc15; font-size: 13px; line-height: 1; font-weight: 700;
+}
+.sql-input {
+  background: transparent; color: #e5e7eb; caret-color: #fff; resize: none; outline: none;
+}
+.sql-input:focus { border-color: #4f6bd8; }
+.sql-input::placeholder { color: #6b7280; }
+
+.sql-note { margin-top: 6px; font-size: 13px; color: #6b7280; }
