@@ -1,7 +1,7 @@
 # Streamlit settings for scripts/sitt_app.py and scripts/app.py (read when you run `streamlit run` from the repo root).
 [theme]
 base = "light"
-primaryColor = "#0b2fa0"          # SITT blue from the design
+primaryColor = "#0028a5"          # UZH blue (was #0b2fa0, the blue from the design)
 backgroundColor = "#f4f5f7"
 secondaryBackgroundColor = "#ffffff"
 textColor = "#11151c"
