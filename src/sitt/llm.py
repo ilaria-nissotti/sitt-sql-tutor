@@ -43,6 +43,11 @@ class ModelConfig:
     temperature: float | str = 0.2  # "default" = don't send it (some models, e.g. Claude Haiku 5.5, reject it)
     max_tokens: int = 800           # upper limit for the reply (incl. hidden reasoning)
     reasoning_effort: str | None = None  # "low" | "medium" | "high" for reasoning models (e.g. gpt-oss)
+    # Optional sampling settings; None = not sent, the provider's default applies.
+    top_p: float | None = None           # only the most likely words that add up to this share (0-1)
+    frequency_penalty: float | None = None   # -2..2: >0 = less likely to repeat words often
+    presence_penalty: float | None = None    # -2..2: >0 = less likely to repeat words at all
+    seed: int | None = None              # same seed + same input = (mostly) the same reply
     no_training: bool = False       # True only if the provider does not train on what we send (see models.toml)
     price_input: float = 0.0        # USD per 1M prompt tokens (0 = free); used by scripts/judge.py
     price_output: float = 0.0       # USD per 1M reply tokens
@@ -155,6 +160,9 @@ class LLMClient:
             options["temperature"] = self.config.temperature
         if self.config.reasoning_effort:
             options["reasoning_effort"] = self.config.reasoning_effort
+        for name in ("top_p", "frequency_penalty", "presence_penalty", "seed"):
+            if getattr(self.config, name) is not None:
+                options[name] = getattr(self.config, name)
 
         for attempt in range(1, self.max_retries + 1):
             try:

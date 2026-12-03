@@ -16,6 +16,9 @@
 #   reasoning_effort  for reasoning models only: "low", "medium" or "high" (optional).
 #                These models think in hidden tokens that count against your quota;
 #                "low" uses far fewer tokens and is plenty for short hints.
+#   top_p, frequency_penalty, presence_penalty, seed   optional sampling settings, sent only when set
+#                (Groq accepts them; "verbosity" is not supported there). Try them first on the
+#                testing page under "Model settings", which overrides them without editing this file.
 #   no_training  true = the provider does not train on what we send (student queries, task texts).
 #                Models without it are blocked with an error message. Set it only after checking
 #                the provider's data terms. To use a blocked model anyway (e.g. for an evaluation

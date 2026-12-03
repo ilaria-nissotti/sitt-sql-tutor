@@ -18,7 +18,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 import pandas as pd
@@ -30,7 +30,7 @@ from sitt.concepts import get_concept, order_for_hint
 from sitt.database import QueryError, execute, new_database, run_query, table_preview, table_schema
 from sitt.diagnosis import diagnose, locate, numbered_problems
 from sitt.hints import generate_hint
-from sitt.llm import LLMClient, LLMError
+from sitt.llm import LLMClient, LLMError, get_model_config
 from sitt.progress import solve_xp
 from sitt.slide_picker import open_slide
 from sitt.slides import INCIDENTAL_CONCEPTS, format_slides
@@ -73,12 +73,33 @@ class PracticeOptions:
     # Testing: ask all these models for every hint at the same time and show their hints side by side.
     # Empty = one model (model_name). Each model keeps its own chain of hints.
     compare_models: tuple[str, ...] = ()
+    # Testing: settings that override config/models.toml for every model, e.g. (("temperature", 0.7),).
+    model_settings: tuple[tuple[str, object], ...] = ()
+    again_count: int = 3                     # testing: "Ask again" asks the last hint this often per model
 
 
 @st.cache_resource(show_spinner=False)
-def get_client(model_name: str) -> LLMClient:
-    """One LLM client per model, reused across reruns of the page."""
-    return LLMClient.from_name(model_name)
+def get_client(model_name: str, settings: tuple = ()) -> LLMClient:
+    """One LLM client per model (and settings), reused across reruns of the page."""
+    return new_client(model_name, settings)
+
+
+def new_client(model_name: str, settings: tuple = ()) -> LLMClient:
+    """A fresh client; `settings` override the model's entry in config/models.toml.
+
+    Parallel calls each get their own client: a client remembers the tokens of its last call.
+    """
+    return LLMClient(replace(get_model_config(model_name), **dict(settings)))
+
+
+SETTING_LABELS = {"temperature": "temp", "top_p": "top-p", "max_tokens": "max tokens",
+                  "frequency_penalty": "freq. penalty", "presence_penalty": "pres. penalty",
+                  "reasoning_effort": "reasoning", "seed": "seed"}
+
+
+def settings_label(settings: tuple) -> str:
+    """Short text for hint labels, e.g. 'temp 0.7 · reasoning high'; '' = the models' own settings."""
+    return " · ".join(f"{SETTING_LABELS.get(k, k)} {v}" for k, v in settings)
 
 
 def task_state(task: Task) -> dict:
@@ -346,7 +367,7 @@ def render_practice(task: Task, opts: PracticeOptions) -> None:
     with right:
         _tutor(task, state, opts)
     if any("compare" in h for h in state["hints"]):
-        _model_comparison(state, opts)
+        _model_comparison(task, state, opts)
 
 
 def _task_card(task: Task, opts: PracticeOptions) -> None:
@@ -513,8 +534,8 @@ def _tutor(task: Task, state: dict, opts: PracticeOptions) -> None:
                 linked.append("")
                 continue
             note =f"⚠ Possible leak: {h['leak_reason']}" if h["leak"] and opts.testing else ""
-            label = (f"Hint {i} · {h['model']} · {h['strategy']}{' · from cache' if h.get('cached') else ''}"
-                     if opts.testing else f"Hint {i}")
+            extras = "".join(f" · {x}" for x in (h.get("settings"), "from cache" if h.get("cached") else "") if x)
+            label = f"Hint {i} · {h['model']} · {h['strategy']}{extras}" if opts.testing else f"Hint {i}"
             bubble(label, h["text"], note)
             linked.append(hint_link(opts.slide_map, {**h, "n": i}, task, linked))
 
@@ -556,17 +577,17 @@ def _tutor(task: Task, state: dict, opts: PracticeOptions) -> None:
                 st.text(last["reply"])
 
 
-def _hint_entry(task: Task, state: dict, result) -> dict:
-    """What the tutor keeps of one generated hint."""
+def _hint_entry(task: Task, sql: str, result, settings: str = "") -> dict:
+    """What the tutor keeps of one generated hint (`settings`: label of the model settings used)."""
     return {
         "text": result.hint, "model": result.model, "strategy": result.strategy,
         "leak": result.leak_suspected, "leak_reason": result.leak_reason,
         "prompt": result.messages, "reply": result.raw_reply,
-        "mistakes": mistake_concepts(task, state["checked_sql"]),
-        "problems": query_problems(task, state["checked_sql"]),
-        "sql": state["checked_sql"], "cached": result.cached,
+        "mistakes": mistake_concepts(task, sql),
+        "problems": query_problems(task, sql),
+        "sql": sql, "cached": result.cached,
         "seconds": result.seconds, "tokens": result.prompt_tokens + result.reply_tokens,
-        "error": result.error,
+        "error": result.error, "settings": settings,
     }
 
 
@@ -575,8 +596,8 @@ def _ask_for_hint(task: Task, state: dict, check: CheckResult, opts: PracticeOpt
         _ask_models_in_parallel(task, state, check, opts)
         return
     try:
-        client = get_client(opts.model_name)
-    except LLMError as error:
+        client = get_client(opts.model_name, opts.model_settings)
+    except (LLMError, TypeError) as error:
         st.error(str(error))
         return
     with st.spinner("Thinking about a hint ..." if not opts.testing else f"Asking {opts.model_name} ..."):
@@ -588,7 +609,7 @@ def _ask_for_hint(task: Task, state: dict, check: CheckResult, opts: PracticeOpt
         return
     if opts.hint_limit is not None:
         opts.hint_limit.record(opts.student_id, date.today())
-    state["hints"].append(_hint_entry(task, state, result))
+    state["hints"].append(_hint_entry(task, state["checked_sql"], result, settings_label(opts.model_settings)))
     st.rerun()
 
 
@@ -596,45 +617,55 @@ def _ask_for_hint(task: Task, state: dict, check: CheckResult, opts: PracticeOpt
 # Testing: several models at once
 # --------------------------------------------------------------------------- #
 
-def _model_history(state: dict, model: str) -> tuple[tuple[str, ...], tuple[tuple[str, ...], ...]]:
+def _model_history(hints: list[dict], model: str) -> tuple[tuple[str, ...], tuple[tuple[str, ...], ...]]:
     """The earlier hints as this model gave them (its own chain), for the next hint of the same model.
 
     For a round where the model failed, or one asked without comparing, the hint shown in that round is used.
     """
-    earlier = [h["compare"].get(model) if "compare" in h else None for h in state["hints"]]
-    chain = [own if own and not own.get("error") else h for own, h in zip(earlier, state["hints"])]
+    earlier = [h["compare"].get(model) if "compare" in h else None for h in hints]
+    chain = [own if own and not own.get("error") else h for own, h in zip(earlier, hints)]
     return tuple(h["text"] for h in chain), tuple(covered_by(h) for h in chain)
 
 
-def _ask_models_in_parallel(task: Task, state: dict, check: CheckResult, opts: PracticeOptions) -> None:
-    """One hint per model, all models asked at the same time (one thread each).
+def _ask_in_parallel(task: Task, sql: str, check: CheckResult, hints: list[dict], opts: PracticeOptions,
+                     models: list[str], repeats: int = 1) -> dict[str, list[dict]]:
+    """Ask every model `repeats` times for the hint that follows `hints`, all calls at the same time.
 
-    Every model has its own client, so the threads share nothing. A model that fails shows its error
-    in its column; the round counts as a hint as soon as one model answered.
+    Each call gets its own client (one thread each), so the threads share nothing.
+    Returns {model: [hint entry, ...]}; an entry with "error" set stands for a failed call.
     """
-    clients, failed = {}, {}
-    for model in opts.compare_models:
+    label = settings_label(opts.model_settings)
+    entries: dict[str, list[dict]] = {m: [] for m in models}
+    jobs = []
+    for model in models:
         try:
-            clients[model] = get_client(model)
-        except LLMError as error:
-            failed[model] = str(error)
+            clients = [new_client(model, opts.model_settings) for _ in range(repeats)]
+        except (LLMError, TypeError) as error:
+            entries[model] = [{"model": model, "text": "", "error": str(error)}] * repeats
+            continue
+        previous, problems = _model_history(hints, model)
+        jobs += [(model, client, previous, problems) for client in clients]
 
-    def ask(model: str):
-        previous, problems = _model_history(state, model)
-        return generate_hint(task, state["checked_sql"], check, opts.strategy, clients[model],
-                             previous, problems, cache=opts.hint_cache)
+    def ask(job):
+        model, client, previous, problems = job
+        return generate_hint(task, sql, check, opts.strategy, client, previous, problems, cache=opts.hint_cache)
 
-    with st.spinner(f"Asking {', '.join(clients)} at the same time ..."):
-        with ThreadPoolExecutor(max_workers=max(len(clients), 1)) as pool:
-            futures = {model: pool.submit(ask, model) for model in clients}
-            results = {model: future.result() for model, future in futures.items()}
+    names = ", ".join(dict.fromkeys(job[0] for job in jobs))
+    times = f" ({repeats} times each)" if repeats > 1 else ""
+    with st.spinner(f"Asking {names}{times} at the same time ..."):
+        with ThreadPoolExecutor(max_workers=max(len(jobs), 1)) as pool:
+            for job, result in zip(jobs, pool.map(ask, jobs)):
+                entries[job[0]].append(_hint_entry(task, sql, result, label))
+    return entries
 
-    entries = {}
-    for model in opts.compare_models:   # keep the order chosen in the sidebar
-        if model in results:
-            entries[model] = _hint_entry(task, state, results[model])
-        else:
-            entries[model] = {"model": model, "text": "", "error": failed[model]}
+
+def _ask_models_in_parallel(task: Task, state: dict, check: CheckResult, opts: PracticeOptions) -> None:
+    """One hint per model, all models asked at the same time.
+
+    A model that fails shows its error in its column; the round counts as a hint as soon as one model answered.
+    """
+    found = _ask_in_parallel(task, state["checked_sql"], check, state["hints"], opts, list(opts.compare_models))
+    entries = {model: results[0] for model, results in found.items()}   # keeps the order chosen in the sidebar
     answered = [e for e in entries.values() if not e.get("error")]
     if not answered:
         st.error("No model could give a hint: "
@@ -647,14 +678,55 @@ def _ask_models_in_parallel(task: Task, state: dict, check: CheckResult, opts: P
     st.rerun()
 
 
-def _model_comparison(state: dict, opts: PracticeOptions) -> None:
+def _ask_again(task: Task, state: dict, opts: PracticeOptions) -> None:
+    """Ask the last hint again, `opts.again_count` times per model, with the current settings.
+
+    Same query and same earlier hints as the original, so only the model's randomness (and any changed
+    settings) make the difference. These extra hints don't count as hints used.
+    """
+    last = state["hints"][-1]
+    sql = last["sql"]
+    found = _ask_in_parallel(task, sql, check_query(task, sql), state["hints"][:-1], opts,
+                             list(last["compare"]), repeats=opts.again_count)
+    for model, results in found.items():
+        last.setdefault("again", {}).setdefault(model, []).extend(results)
+    st.rerun()
+
+
+def _hint_bubble(title: str, entry: dict, show_prompt: bool) -> None:
+    """One model's hint in the comparison, with time, tokens, settings and a leak warning."""
+    if entry.get("error"):
+        st.error(f"{title}: {entry['error']}")
+        return
+    facts = [f"{entry['seconds']:.1f} s", f"{entry['tokens']} tokens", entry.get("settings", ""),
+             "from cache" if entry.get("cached") else ""]
+    note = f"⚠ Possible leak: {entry['leak_reason']}" if entry["leak"] else ""
+    bubble(" · ".join([title] + [f for f in facts if f]), entry["text"], note)
+    if show_prompt:
+        with st.expander(f"Prompt and reply ({title.lower()})"):
+            for m in entry["prompt"]:
+                st.caption(m["role"].upper())
+                st.text(m["content"])
+            st.caption("FULL LLM REPLY")
+            st.text(entry["reply"])
+
+
+def _model_comparison(task: Task, state: dict, opts: PracticeOptions) -> None:
     """Full width under the screen: one column per model, its hints round by round."""
     models = list(dict.fromkeys(m for h in state["hints"] if "compare" in h for m in h["compare"]))
     with st.container(border=True):
-        st.markdown("**Hints per model** (testing only)")
-        st.markdown(f'<span class="sitt-muted">All models were asked at the same time with the strategy '
-                    f'{html.escape(state["hints"][-1]["strategy"])}. Each model continues its own hints.</span>',
-                    unsafe_allow_html=True)
+        head, again = st.columns([3, 1])
+        head.markdown("**Hints per model** (testing only)")
+        head.markdown(f'<span class="sitt-muted">All models were asked at the same time with the strategy '
+                      f'{html.escape(state["hints"][-1]["strategy"])}. Each model continues its own hints.</span>',
+                      unsafe_allow_html=True)
+        last = state["hints"][-1]
+        if "compare" in last and again.button(
+                f"🔁 Ask hint {len(state['hints'])} again ×{opts.again_count}", width="stretch",
+                key=f"again_{task.id}",
+                help="Same query, same earlier hints, current strategy and model settings. Shows how much "
+                     "the hints vary (e.g. with a higher temperature). Doesn't count as a hint used."):
+            _ask_again(task, state, opts)
         for column, model in zip(st.columns(len(models), gap="medium"), models):
             with column:
                 st.markdown(f"**{model}**")
@@ -662,16 +734,6 @@ def _model_comparison(state: dict, opts: PracticeOptions) -> None:
                     own = h.get("compare", {}).get(model)
                     if own is None:
                         continue
-                    if own.get("error"):
-                        st.error(f"Hint {i}: {own['error']}")
-                        continue
-                    facts = f"{own['seconds']:.1f} s · {own['tokens']} tokens" + (" · from cache" if own.get("cached") else "")
-                    note = f"⚠ Possible leak: {own['leak_reason']}" if own["leak"] else ""
-                    bubble(f"Hint {i} · {facts}", own["text"], note)
-                    if opts.show_prompt:
-                        with st.expander(f"Prompt and reply of hint {i}"):
-                            for m in own["prompt"]:
-                                st.caption(m["role"].upper())
-                                st.text(m["content"])
-                            st.caption("FULL LLM REPLY")
-                            st.text(own["reply"])
+                    _hint_bubble(f"Hint {i}", own, opts.show_prompt)
+                    for k, extra in enumerate(h.get("again", {}).get(model, []), start=1):
+                        _hint_bubble(f"Hint {i} · again {k}", extra, opts.show_prompt)

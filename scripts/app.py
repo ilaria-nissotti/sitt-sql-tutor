@@ -9,6 +9,8 @@ team: the sidebar picks the task, the model and the strategy, and "Testing tools
 reference solution and the prompt. With "Compare models" on, every hint is asked from several
 models at the same time and their hints are shown side by side under the screen. The strategy
 "custom (write your own)" lets you type the system prompt in the sidebar (not saved anywhere).
+"Model settings" overrides temperature, top P, maximum length, penalties, reasoning effort and seed for
+all models, and "Ask again" under the compared hints asks the last hint several times to show the spread.
 The practice screen itself is shared (sitt/ui/practice.py).
 """
 
@@ -32,7 +34,8 @@ from sitt.strategies._custom import (DEFAULT_CLOSING, RULES, custom_strategy, sp
                                      system_prompt_of)
 from sitt.strategies.common import SCHEMA_MODES  # noqa: E402
 from sitt.tasks import load_tasks  # noqa: E402
-from sitt.ui.practice import PracticeOptions, render_practice, reset_task, task_state  # noqa: E402
+from sitt.ui.practice import (PracticeOptions, render_practice, reset_task, settings_label,  # noqa: E402
+                              task_state)
 from sitt.ui.style import inject_css, pill, top_bar  # noqa: E402
 
 # Preselected in the sidebar (they can still be changed there). Override without editing the code
@@ -91,6 +94,57 @@ def custom_prompt_editor(task) -> object:
     return custom_strategy(system, closing, include_solution, schema, rules)
 
 
+# Model settings that can override config/models.toml on this page: (key, label, min, max, step, help).
+# Empty field = the model's own setting. "verbosity" is left out: Groq rejects it.
+NUMBER_SETTINGS = [
+    ("temperature", "Temperature", 0.0, 2.0, 0.1,
+     "0 = (nearly) the same hint every time; higher = more varied wording, more risk of mistakes."),
+    ("top_p", "Top P", 0.0, 1.0, 0.05,
+     "Only pick from the most likely words that add up to this share. Similar effect to temperature: "
+     "change one of the two, not both."),
+    ("max_tokens", "Maximum length (tokens)", 16, 8000, 50,
+     "Upper limit for the reply. gpt-oss's hidden reasoning counts too: too low = empty or cut-off hint."),
+    ("frequency_penalty", "Frequency penalty", -2.0, 2.0, 0.1,
+     ">0 = less likely to repeat the same words often (mostly matters for long texts)."),
+    ("presence_penalty", "Presence penalty", -2.0, 2.0, 0.1,
+     ">0 = less likely to use a word again at all, nudges towards new words and topics."),
+    ("seed", "Seed", 0, 2**31 - 1, 1,
+     "Same seed + same input = (mostly) the same hint: use it to make a run repeatable."),
+]
+REASONING = ["model default", "none", "low", "medium", "high"]
+
+
+def model_settings_now() -> tuple:
+    """The overrides as currently set in the sidebar, as ((key, value), ...): empty fields are left out."""
+    chosen = [(key, st.session_state.get(f"setting_{key}")) for key, *_ in NUMBER_SETTINGS]
+    effort = st.session_state.get("setting_reasoning_effort", REASONING[0])
+    if effort != REASONING[0]:
+        chosen.append(("reasoning_effort", effort))
+    return tuple((k, int(v) if k in ("max_tokens", "seed") else v) for k, v in chosen if v is not None)
+
+
+def model_settings_editor(models: list[str]) -> tuple[tuple, int]:
+    """Fields for the model settings; returns (overrides, how often 'Ask again' asks)."""
+    if st.button("Reset to the models' own settings", width="stretch"):
+        for key, *_ in NUMBER_SETTINGS:
+            st.session_state[f"setting_{key}"] = None
+        st.session_state["setting_reasoning_effort"] = REASONING[0]
+    own = "; ".join(f"{m}: temp {model_configs[m].temperature}, max {model_configs[m].max_tokens}"
+                    + (f", reasoning {model_configs[m].reasoning_effort}" if model_configs[m].reasoning_effort else "")
+                    for m in models if m in model_configs)
+    st.caption(f"For all models at once. Empty = the model's own setting from config/models.toml ({own}).")
+    for key, label, low, high, step, help_text in NUMBER_SETTINGS:
+        st.session_state.setdefault(f"setting_{key}", None)   # empty field = the model's own setting
+        st.number_input(label, min_value=low, max_value=high, step=step, key=f"setting_{key}",
+                        placeholder="model default", help=help_text)
+    st.selectbox("Reasoning effort", REASONING, key="setting_reasoning_effort",
+                 help="How long the model thinks before answering (more tokens, more time). gpt-oss: low, "
+                      "medium or high; 'none' only works for qwen.")
+    again = st.slider("'Ask again' repeats per model", 1, 5, 3,
+                      help="The 'Ask again' button under the hints asks the last hint this often per model.")
+    return model_settings_now(), again
+
+
 tasks = list(load_tasks())
 model_configs, default_model = load_model_configs()
 strategies = available_strategies()
@@ -146,6 +200,9 @@ with st.sidebar:
         strategy = strategies[strategy_name]
         st.caption(strategy.description)
 
+    with st.expander("Model settings" + (f" · {settings_label(model_settings_now())}" if model_settings_now() else "")):
+        model_settings, again_count = model_settings_editor(compare_models or [model_name])
+
     with st.expander("Testing tools"):
         show_solution = st.checkbox("Show reference solution")
         show_prompt = st.checkbox("Show the prompt of the last hint")
@@ -159,4 +216,5 @@ st.markdown(f'<p class="sitt-kicker">{html.escape(DATABASES[task.db_id].title)} 
 
 render_practice(task, PracticeOptions(
     slide_map=slide_map, model_name=model_name, strategy=strategy, testing=True,
-    show_solution=show_solution, show_prompt=show_prompt, compare_models=tuple(compare_models)))
+    show_solution=show_solution, show_prompt=show_prompt, compare_models=tuple(compare_models),
+    model_settings=model_settings, again_count=again_count))
