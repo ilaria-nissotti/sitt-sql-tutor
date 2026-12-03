@@ -6,7 +6,9 @@ Start it from the repository root with:
 
 The student app with Home, Practice, Theory and Game is scripts/sitt_app.py. This page is for the
 team: the sidebar picks the task, the model and the strategy, and "Testing tools" can show the
-reference solution and the prompt. The practice screen itself is shared (sitt/ui/practice.py).
+reference solution and the prompt. With "Compare models" on, every hint is asked from several
+models at the same time and their hints are shown side by side under the screen.
+The practice screen itself is shared (sitt/ui/practice.py).
 """
 
 from __future__ import annotations
@@ -34,6 +36,8 @@ from sitt.ui.style import inject_css, pill, top_bar  # noqa: E402
 # The evaluation scripts keep the default model from config/models.toml.
 DEFAULT_MODEL = os.environ.get("SITT_MODEL", "ollama-llama")
 DEFAULT_STRATEGY = os.environ.get("SITT_STRATEGY", "self_check_ladder")
+# Preselected under "Compare models": fast Groq models (OpenAI and Claude take 2-3 s per hint).
+COMPARE_MODELS = ("groq-gpt-oss", "groq-gpt-oss-20b", "groq-qwen")
 
 st.set_page_config(page_title="SITT · Testing", page_icon="🗄️", layout="wide")
 inject_css()
@@ -71,8 +75,18 @@ with st.sidebar:
     st.header("Hints")
     model_names = list(model_configs)
     preselected = DEFAULT_MODEL if DEFAULT_MODEL in model_names else default_model
-    model_name = st.selectbox("Model", model_names, index=model_names.index(preselected),
-                              help="Models come from config/models.toml")
+    compare = st.toggle("Compare models", value=True,
+                        help="Every hint is asked from several models at the same time and shown side by side.")
+    compare_models: list[str] = []
+    if compare:
+        compare_models = st.multiselect("Models to compare", model_names,
+                                        default=[m for m in COMPARE_MODELS if m in model_names],
+                                        max_selections=4, help="Models come from config/models.toml")
+    if compare_models:
+        model_name = compare_models[0]
+    else:
+        model_name = st.selectbox("Model", model_names, index=model_names.index(preselected),
+                                  help="Models come from config/models.toml")
     strategy_names = list(strategies)
     strategy_name = st.selectbox("Prompting strategy", strategy_names,
                                  index=strategy_names.index(DEFAULT_STRATEGY) if DEFAULT_STRATEGY in strategy_names else 0,
@@ -92,4 +106,4 @@ st.markdown(f'<p class="sitt-kicker">{html.escape(DATABASES[task.db_id].title)} 
 
 render_practice(task, PracticeOptions(
     slide_map=slide_map, model_name=model_name, strategy=strategies[strategy_name], testing=True,
-    show_solution=show_solution, show_prompt=show_prompt))
+    show_solution=show_solution, show_prompt=show_prompt, compare_models=tuple(compare_models)))
