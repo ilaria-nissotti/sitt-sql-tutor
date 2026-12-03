@@ -1,5 +1,5 @@
 openpyxl>=3.1      # read the Excel workbooks, write evaluation results
 openai>=1.40       # client for any OpenAI-compatible LLM API (Gemini, Groq, Ollama, ...)
 python-dotenv>=1.0 # load API keys from .env
-streamlit>=1.40    # browser UI (scripts/app.py)
+streamlit>=1.67    # browser UI (scripts/app.py); 1.67+ for st.components.v2 (slide component)
 pytest>=8.0        # tests

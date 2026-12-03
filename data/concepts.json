@@ -1,0 +1,223 @@
+{
+  "_about": [
+    "The SQL concepts that connect lecture slides, tasks and mistakes.",
+    "Slides are matched to concepts in the student's browser (src/sitt/components/slide_matcher.js),",
+    "tasks are tagged with concepts (Concepts column in Excel, or detected from the gold SQL),",
+    "and the diagnosis labels each mistake with a concept (src/sitt/diagnosis.py).",
+    "id:          never change an id once tasks use it (Excel refers to it)",
+    "slide:       regex patterns searched in a slide's text (case-insensitive, must work in Python AND JavaScript)",
+    "title:       words that, if they appear in a slide's title, mark the slide as introducing the concept",
+    "sql:         regex patterns that detect the concept in a task's gold SQL (empty = only tagged by hand)",
+    "card:        short explanation shown when no slides are uploaded"
+  ],
+  "concepts": [
+    {
+      "id": "SELECT_BASICS",
+      "name": "Selecting columns with SELECT ... FROM",
+      "slide": ["\\bSELECT\\b[\\s\\S]{0,120}\\bFROM\\b"],
+      "title": ["select", "basic quer", "simple quer", "einfache abfrage", "projektion", "projection"],
+      "sql": ["\\bSELECT\\b"],
+      "card": "SELECT lists the columns (or expressions) you want to see, FROM names the table they come from. Every query is evaluated FROM first, then WHERE, GROUP BY, HAVING, SELECT and ORDER BY."
+    },
+    {
+      "id": "WHERE_FILTER",
+      "name": "Filtering rows with WHERE",
+      "slide": ["\\bWHERE\\b"],
+      "title": ["where", "filter", "selektion", "selection", "bedingung", "condition"],
+      "sql": ["\\bWHERE\\b"],
+      "card": "WHERE keeps only the rows for which the condition is true. Conditions can be combined with AND, OR and NOT; use brackets when you mix AND and OR."
+    },
+    {
+      "id": "NULL_HANDLING",
+      "name": "NULL values",
+      "slide": ["\\bIS\\s+(?:NOT\\s+)?NULL\\b", "\\bCOALESCE\\b", "\\bIFNULL\\b", "\\bnull[- ]?(?:values?|werte?)\\b", "\\bnullwert"],
+      "title": ["null", "missing value", "fehlende werte", "nullwert"],
+      "sql": ["\\bIS\\s+(?:NOT\\s+)?NULL\\b", "\\bCOALESCE\\s*\\(", "\\bIFNULL\\s*\\("],
+      "card": "NULL means 'unknown'. Any comparison with NULL (=, <>) is unknown, never true, so use IS NULL or IS NOT NULL. Aggregates like COUNT(column) and AVG skip NULLs."
+    },
+    {
+      "id": "LIKE_PATTERN",
+      "name": "Text patterns with LIKE",
+      "slide": ["\\bLIKE\\s*[\\u0027\\u2018\\u2019\\u201C\\u201D\\u00B4\\u0060\"][^\\u0027\\u2018\\u2019\\u201C\\u201D\\u00B4\\u0060\"\\n]{0,30}[%_]", "\\bLIKE\\b[^.\\n]{0,25}%"],
+      "title": ["like", "pattern", "muster", "wildcard"],
+      "sql": ["\\bLIKE\\b"],
+      "card": "LIKE compares text with a pattern: % stands for any number of characters, _ for exactly one."
+    },
+    {
+      "id": "IN_BETWEEN",
+      "name": "Lists and ranges with IN and BETWEEN",
+      "slide": ["\\bBETWEEN\\b", "\\bIN\\s*\\("],
+      "title": ["between", "in (", "in-list", "range", "bereich"],
+      "sql": ["\\bBETWEEN\\b", "\\bIN\\s*\\(\\s*(?!SELECT\\b)['\\d]"],
+      "card": "IN (a, b, c) is short for several OR conditions on one column. BETWEEN x AND y includes both ends."
+    },
+    {
+      "id": "ORDER_BY",
+      "name": "Sorting with ORDER BY",
+      "slide": ["\\bORDER\\s+BY\\b"],
+      "title": ["order by", "sort", "sortier"],
+      "sql": ["\\bORDER\\s+BY\\b"],
+      "card": "ORDER BY sorts the result, ASC (default) or DESC, and can sort by several columns in turn. Without ORDER BY the row order is not guaranteed."
+    },
+    {
+      "id": "LIMIT",
+      "name": "Limiting the result with LIMIT",
+      "slide": ["\\bLIMIT\\b", "\\bTOP\\s+\\d", "\\bFETCH\\s+FIRST\\b"],
+      "title": ["limit", "top-n", "top n", "fetch first"],
+      "sql": ["\\bLIMIT\\b"],
+      "card": "LIMIT n returns only the first n rows of the sorted result. Rows that tie with the last one are cut off, so 'all with the highest value' usually needs a subquery instead."
+    },
+    {
+      "id": "DISTINCT",
+      "name": "Removing duplicates with DISTINCT",
+      "slide": ["\\bDISTINCT\\b"],
+      "title": ["distinct", "duplikat", "duplicate"],
+      "sql": ["\\bSELECT\\s+DISTINCT\\b"],
+      "card": "SELECT DISTINCT removes duplicate result rows. It applies to the whole row, not to a single column."
+    },
+    {
+      "id": "AGGREGATES",
+      "name": "Aggregate functions (COUNT, SUM, AVG, MIN, MAX)",
+      "slide": ["\\b(?:COUNT|SUM|AVG|MIN|MAX)\\s*\\(", "aggregat"],
+      "title": ["aggregat", "count", "sum(", "avg"],
+      "sql": ["\\b(?:COUNT|SUM|AVG|MIN|MAX|TOTAL)\\s*\\("],
+      "card": "Aggregate functions turn many rows into one value: COUNT, SUM, AVG, MIN, MAX. Without GROUP BY they summarise the whole table."
+    },
+    {
+      "id": "COUNT_DISTINCT",
+      "name": "Counting different values with COUNT(DISTINCT ...)",
+      "slide": ["\\bCOUNT\\s*\\(\\s*DISTINCT\\b"],
+      "title": ["count(distinct", "count distinct"],
+      "sql": ["\\bCOUNT\\s*\\(\\s*DISTINCT\\b"],
+      "card": "COUNT(column) counts every non-NULL value, repeated values included. COUNT(DISTINCT column) counts each different value once."
+    },
+    {
+      "id": "GROUP_BY",
+      "name": "Grouping rows with GROUP BY",
+      "slide": ["\\bGROUP\\s+BY\\b"],
+      "title": ["group by", "grouping", "gruppierung", "gruppieren"],
+      "sql": ["\\bGROUP\\s+BY\\b"],
+      "card": "GROUP BY puts rows with the same values into one group; aggregates are then computed per group. Every selected column must be grouped or aggregated."
+    },
+    {
+      "id": "HAVING",
+      "name": "Filtering groups with HAVING",
+      "slide": ["\\bHAVING\\b"],
+      "title": ["having"],
+      "sql": ["\\bHAVING\\b"],
+      "card": "WHERE filters single rows before grouping; HAVING filters whole groups after grouping, so conditions on aggregates (COUNT(*) > 3) belong in HAVING."
+    },
+    {
+      "id": "INNER_JOIN",
+      "name": "Combining tables with JOIN",
+      "slide": ["\\bJOIN\\b", "\\bjoins?\\b", "\\bverbund\\b"],
+      "title": ["join", "verbund", "verknüpf", "combining tables", "mehrere tabellen", "multiple tables"],
+      "sql": ["\\bJOIN\\b", "\\bFROM\\s+\\w+(?:\\s+(?:AS\\s+)?\\w+)?\\s*,\\s*\\w+"],
+      "card": "A JOIN combines rows of two tables that belong together, as stated in the ON condition (usually foreign key = primary key). An INNER JOIN keeps only rows that have a partner in both tables."
+    },
+    {
+      "id": "OUTER_JOIN",
+      "name": "Keeping rows without a partner: LEFT / RIGHT / FULL JOIN",
+      "slide": ["\\b(?:LEFT|RIGHT|FULL)\\s+(?:OUTER\\s+)?JOIN\\b", "\\bouter\\s+join\\b"],
+      "title": ["outer join", "left join", "right join", "full join", "äusserer", "äußerer"],
+      "sql": ["\\b(?:LEFT|RIGHT|FULL)\\s+(?:OUTER\\s+)?JOIN\\b"],
+      "card": "A LEFT JOIN keeps every row of the left table, even without a partner; the right table's columns are then NULL. A condition on the right table in WHERE turns it back into an inner join, so put it in ON."
+    },
+    {
+      "id": "SELF_JOIN",
+      "name": "Joining a table with itself",
+      "slide": ["\\bself[- ]?joins?\\b", "\\bselbst[- ]?(?:join|verbund)\\b"],
+      "title": ["self join", "self-join", "selfjoin", "selbstverbund"],
+      "sql": [],
+      "card": "A self join uses the same table twice under two different aliases, e.g. to compare each row with other rows of the same table."
+    },
+    {
+      "id": "SUBQUERY",
+      "name": "Subqueries",
+      "slide": ["\\(\\s*SELECT\\b", "\\bsub-?quer", "\\bunterabfrage", "\\bnested quer", "\\bverschachtelt"],
+      "title": ["subquer", "sub-quer", "unterabfrage", "nested", "verschachtelt"],
+      "sql": ["\\(\\s*SELECT\\b"],
+      "card": "A subquery is a query inside another query, e.g. in WHERE (... > (SELECT AVG(...) ...)) or in FROM. A subquery after = must return exactly one value; use IN for several."
+    },
+    {
+      "id": "CORRELATED_SUBQUERY",
+      "name": "Correlated subqueries",
+      "slide": ["\\bcorrelated\\b", "\\bkorreliert"],
+      "title": ["correlated", "korreliert"],
+      "sql": [],
+      "card": "A correlated subquery refers to a column of the outer query, so it is evaluated again for every outer row."
+    },
+    {
+      "id": "EXISTS",
+      "name": "EXISTS and NOT EXISTS",
+      "slide": ["\\bEXISTS\\b"],
+      "title": ["exists"],
+      "sql": ["\\bEXISTS\\s*\\("],
+      "card": "EXISTS (subquery) is true if the subquery returns at least one row. NOT EXISTS is the usual way to ask for rows that have no partner ('managers who never won ...')."
+    },
+    {
+      "id": "SET_OPERATIONS",
+      "name": "Set operations: UNION, INTERSECT, EXCEPT",
+      "slide": ["\\bUNION\\b", "\\bINTERSECT\\b", "\\bEXCEPT\\b", "\\bMINUS\\b"],
+      "title": ["union", "intersect", "except", "set operation", "mengenoperation"],
+      "sql": ["\\bUNION\\b", "\\bINTERSECT\\b", "\\bEXCEPT\\b"],
+      "card": "UNION, INTERSECT and EXCEPT combine the results of two queries with the same columns. UNION removes duplicates, UNION ALL keeps them."
+    },
+    {
+      "id": "CASE_WHEN",
+      "name": "Conditional values with CASE WHEN",
+      "slide": ["\\bCASE\\s+WHEN\\b", "\\bCASE\\b[\\s\\S]{0,200}\\bWHEN\\b[\\s\\S]{0,200}\\bTHEN\\b"],
+      "title": ["case when", "case expression", "case-ausdruck", "fallunterscheidung"],
+      "sql": ["\\bCASE\\b[\\s\\S]*?\\bWHEN\\b"],
+      "card": "CASE WHEN condition THEN value ... ELSE value END computes a value per row. Inside SUM or COUNT it counts only the rows that meet a condition."
+    },
+    {
+      "id": "INTEGER_DIVISION",
+      "name": "Number types and integer division",
+      "slide": ["\\binteger division\\b", "\\bganzzahl", "\\bCAST\\s*\\(", "\\bdata ?types?\\b", "\\bdatentyp"],
+      "title": ["data type", "datentyp", "integer division", "cast", "type conversion", "typumwandlung"],
+      "sql": ["\\bCAST\\s*\\(", "\\d+\\.0\\b"],
+      "card": "Dividing one whole number by another gives a whole number in SQLite (7 / 2 = 3). Make one side a decimal first, e.g. 100.0 * a / b or CAST(a AS REAL)."
+    },
+    {
+      "id": "CTE",
+      "name": "Named subqueries with WITH (CTE)",
+      "slide": ["\\bWITH\\s+\\w+\\s+AS\\s*\\(", "\\bcommon table expression"],
+      "title": ["with clause", "common table expression", "cte", "with-klausel"],
+      "sql": ["^\\s*WITH\\s+\\w+"],
+      "card": "WITH name AS (SELECT ...) gives a subquery a name, so later parts of the query can use it like a table. It is handy for multi-step questions."
+    },
+    {
+      "id": "VIEW",
+      "name": "Views",
+      "slide": ["\\bcreate\\s+view\\b", "\\bdrop\\s+view\\b"],
+      "title": ["view", "sicht"],
+      "sql": ["\\bCREATE\\s+VIEW\\b"],
+      "card": "CREATE VIEW name AS SELECT ... stores a query under a name. The view holds no data of its own: every time it is used, its query runs again, so it always shows the current data."
+    },
+    {
+      "id": "RECURSIVE_CTE",
+      "name": "Recursive queries",
+      "slide": ["\\bwith\\s+recursive\\b", "\\btransitive\\s+closure\\b", "\\btransitive\\s+hülle\\b"],
+      "title": ["recursi", "rekursi", "transitive"],
+      "sql": ["\\bWITH\\s+RECURSIVE\\b"],
+      "card": "WITH RECURSIVE name AS (start query UNION [ALL] step query) repeats the step query on its own result until nothing new is added. It answers questions over chains of any length, such as all direct and indirect prerequisites."
+    },
+    {
+      "id": "DML",
+      "name": "Changing data: INSERT, UPDATE, DELETE",
+      "slide": ["\\bINSERT\\s+INTO\\b", "\\bUPDATE\\s+\\w+\\s+SET\\b", "\\bDELETE\\s+FROM\\b"],
+      "title": ["insert", "update", "delete", "data manipulation", "dml", "datenmanipulation"],
+      "sql": ["^\\s*(?:INSERT|UPDATE|DELETE)\\b"],
+      "card": "INSERT adds rows, UPDATE ... SET changes them and DELETE removes them. Without WHERE, UPDATE and DELETE affect every row of the table."
+    },
+    {
+      "id": "DDL_KEYS",
+      "name": "Tables and keys: CREATE TABLE, PRIMARY / FOREIGN KEY",
+      "slide": ["\\bCREATE\\s+TABLE\\b", "\\bPRIMARY\\s+KEY\\b", "\\bFOREIGN\\s+KEY\\b", "\\bREFERENCES\\b"],
+      "title": ["create table", "primary key", "foreign key", "schlüssel", "keys", "schema", "ddl", "constraint"],
+      "sql": ["\\bCREATE\\s+TABLE\\b"],
+      "card": "CREATE TABLE defines a table's columns and types. The primary key identifies each row; a foreign key refers to the primary key of another table and is what you usually join on."
+    }
+  ]
+}

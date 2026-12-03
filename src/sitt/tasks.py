@@ -3,6 +3,7 @@
     P1, P2, ...   practice tasks    sheet "Tasks"           SwissData database
     E1, E2, ...   exam-style tasks  sheet "Evaluation Set"  Fund Manager Awards database
                   (each has typical wrong answers + why they are wrong)
+    B1, B2, ...   starter tasks     data/basic_tasks.json   SwissData database (units 1 and 2)
 
 Columns are found by their header text (e.g. "Solution", "Wrong Answer A",
 "Why A is wrong"), so the team can add tasks or columns in Excel without
@@ -12,12 +13,17 @@ TASK_OVERRIDES below.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
 from sitt.checker import statement_kind
+from sitt.concepts import detect_in_sql, parse_concept_list
 from sitt.database import DATABASES, sheet_rows
+from sitt.paths import DATA_DIR
+
+BASIC_TASKS_FILE = DATA_DIR / "basic_tasks.json"
 
 
 @dataclass(frozen=True)
@@ -46,6 +52,7 @@ class Task:
     setup_sql: str | None = None  # SQL run before checking (e.g. CREATE TABLE for E30)
     order_by: tuple[tuple[int, str], ...] | None = None  # enforced row order, see TASK_OVERRIDES
     wrong_answers: tuple[WrongAnswer, ...] = field(default_factory=tuple)
+    concepts: tuple[str, ...] = field(default_factory=tuple)  # concept ids, see data/concepts.json
 
     @property
     def expected_row_count(self) -> int | None:
@@ -124,7 +131,15 @@ def _make_task(task_id: str, **fields) -> Task:
     if match:
         setup = match.group(1).strip()
 
-    fields = {"kind": kind, "setup_sql": setup, **fields, **TASK_OVERRIDES.get(task_id, {})}
+    # Concepts: the "Concepts" column if the workbook has one for this task, otherwise
+    # detected from the gold SQL (see sitt/concepts.py). The column always wins.
+    given = fields.pop("concepts_text", None)
+    if given and str(given).strip():
+        concepts = parse_concept_list(given, where=f"Task {task_id}, column 'Concepts': ")
+    else:
+        concepts = detect_in_sql(fields["gold_sql"])
+
+    fields = {"kind": kind, "setup_sql": setup, "concepts": concepts, **fields, **TASK_OVERRIDES.get(task_id, {})}
     return Task(id=task_id, **fields)
 
 
@@ -145,6 +160,7 @@ def load_tasks() -> tuple[Task, ...]:
             difficulty=_as_int(_column(rec, "Difficulty")),
             gold_sql=_clean_sql(_column(rec, "Solution")),
             expected_summary=str(_column(rec, "Expected Result") or ""),
+            concepts_text=_column(rec, "Concepts"),
         ))
 
     for rec in _records(DATABASES["awards"].xlsx, "Evaluation Set"):
@@ -166,6 +182,23 @@ def load_tasks() -> tuple[Task, ...]:
             gold_sql=_clean_sql(_column(rec, "Correct Answer")),
             expected_summary=str(_column(rec, "Expected Result") or ""),
             wrong_answers=wrong,
+            concepts_text=_column(rec, "Concepts"),
+        ))
+
+    # Easy starter tasks for the first units (data/basic_tasks.json), after the workbook tasks.
+    raw = json.loads(BASIC_TASKS_FILE.read_text(encoding="utf-8"))
+    for number, rec in enumerate(raw["tasks"], start=1):
+        tasks.append(_make_task(
+            rec["id"],
+            source="basics",
+            db_id="swissdata",
+            number=number,
+            text=rec["text"],
+            topic=rec.get("topic", ""),
+            difficulty=rec.get("difficulty"),
+            gold_sql=rec["solution"],
+            expected_summary=rec.get("expected", ""),
+            concepts_text=rec.get("concepts"),
         ))
 
     return tuple(tasks)

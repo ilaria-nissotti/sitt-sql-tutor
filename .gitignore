@@ -226,3 +226,7 @@ MODEL_TESTING_GUIDE.md
 
 # Design mock-ups and other local reference files (not part of the code)
 *.pdf
+
+# Lecture slides are confidential: never commit them (they stay on each laptop)
+*.pptx
+lectures/

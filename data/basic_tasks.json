@@ -1,0 +1,33 @@
+{
+  "_comment": "Easy starter tasks for units 1 and 2 (SwissData database). Loaded by sitt/tasks.py as B1, B2, ... They have no wrong answers, so the evaluation (run_eval.py) never uses them.",
+  "tasks": [
+    {"id": "B1", "difficulty": 1, "topic": "SELECT, FROM",
+     "text": "List the name, category and price of every product.",
+     "solution": "SELECT product_name, category, unit_price_chf FROM products",
+     "expected": "8 row(s)"},
+    {"id": "B2", "difficulty": 1, "topic": "SELECT, FROM",
+     "text": "Show the first and last name of every employee.",
+     "solution": "SELECT first_name, last_name FROM employees",
+     "expected": "10 row(s)"},
+    {"id": "B3", "difficulty": 1, "topic": "SELECT *",
+     "text": "Show all columns of the suppliers table.",
+     "solution": "SELECT * FROM suppliers",
+     "expected": "4 row(s)"},
+    {"id": "B4", "difficulty": 2, "topic": "WHERE",
+     "text": "Which employees work in the Sales department? Show their first and last name.",
+     "solution": "SELECT first_name, last_name FROM employees WHERE department = 'Sales'",
+     "expected": "4 row(s)"},
+    {"id": "B5", "difficulty": 2, "topic": "WHERE, BETWEEN",
+     "text": "List the products that cost between 1,000 and 10,000 CHF (both included): name and price.",
+     "solution": "SELECT product_name, unit_price_chf FROM products WHERE unit_price_chf BETWEEN 1000 AND 10000",
+     "expected": "5 row(s)"},
+    {"id": "B6", "difficulty": 2, "topic": "WHERE, LIKE",
+     "text": "Find all customers whose company name ends with 'AG': company name and city.",
+     "solution": "SELECT company_name, city FROM customers WHERE company_name LIKE '%AG'",
+     "expected": "2 row(s)"},
+    {"id": "B7", "difficulty": 2, "topic": "WHERE, IN",
+     "text": "Which customers are located in Basel or Geneva? Show company name and city.",
+     "solution": "SELECT company_name, city FROM customers WHERE city IN ('Basel', 'Geneva')",
+     "expected": "2 row(s)"}
+  ]
+}

@@ -1,0 +1,103 @@
+.sitt-root {
+  font-family: var(--st-font, "Source Sans Pro", sans-serif);
+  font-size: 0.9rem;
+  color: var(--st-text-color, inherit);
+}
+.sitt-open {
+  display: inline-block;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--st-primary-color, #ff4b4b);
+  border-radius: 0.5rem;
+  color: var(--st-primary-color, #ff4b4b);
+  cursor: pointer;
+  font-weight: 600;
+}
+.sitt-open:hover {
+  background: var(--st-secondary-background-color, #f0f2f6);
+}
+.sitt-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.sitt-secondary {
+  border-color: rgba(128, 128, 128, 0.5);
+  color: inherit;
+  font-weight: 500;
+}
+.sitt-hint {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+.sitt-list {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sitt-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0;
+}
+.sitt-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sitt-root button {
+  font: inherit;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  background: transparent;
+  color: inherit;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  cursor: pointer;
+}
+.sitt-root button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sitt-status {
+  margin: 0.5rem 0 0.25rem;
+}
+.sitt-warning {
+  margin: 0.25rem 0;
+  color: #b3261e;
+}
+.sitt-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+.sitt-preview {
+  margin-top: 0.75rem;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+}
+.sitt-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+.sitt-preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* drop area around the upload buttons */
+.sitt-drop {
+  border: 1.5px dashed transparent;
+  border-radius: 10px;
+  padding: 2px;
+  transition: background 0.15s, border-color 0.15s;
+}
+.sitt-drop-active {
+  border-color: #0b2fa0;
+  background: #e8ecf8;
+}
