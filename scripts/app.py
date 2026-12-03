@@ -94,52 +94,62 @@ def custom_prompt_editor(task) -> object:
     return custom_strategy(system, closing, include_solution, schema, rules)
 
 
-# Model settings that can override config/models.toml on this page: (key, label, min, max, step, help).
-# Empty field = the model's own setting. "verbosity" is left out: Groq rejects it.
-NUMBER_SETTINGS = [
-    ("temperature", "Temperature", 0.0, 2.0, 0.1,
+# Model settings that can override config/models.toml on this page:
+# (key, label, min, max, step, start value when ticked, help). "verbosity" is left out: Groq rejects it.
+SETTINGS = [
+    ("temperature", "Temperature", 0.0, 2.0, 0.05, 0.2,
      "0 = (nearly) the same hint every time; higher = more varied wording, more risk of mistakes."),
-    ("top_p", "Top P", 0.0, 1.0, 0.05,
+    ("top_p", "Top P", 0.0, 1.0, 0.05, 1.0,
      "Only pick from the most likely words that add up to this share. Similar effect to temperature: "
      "change one of the two, not both."),
-    ("max_tokens", "Maximum length (tokens)", 16, 8000, 50,
+    ("max_tokens", "Maximum length (tokens)", 50, 4000, 50, 800,
      "Upper limit for the reply. gpt-oss's hidden reasoning counts too: too low = empty or cut-off hint."),
-    ("frequency_penalty", "Frequency penalty", -2.0, 2.0, 0.1,
+    ("frequency_penalty", "Frequency penalty", -2.0, 2.0, 0.1, 0.0,
      ">0 = less likely to repeat the same words often (mostly matters for long texts)."),
-    ("presence_penalty", "Presence penalty", -2.0, 2.0, 0.1,
+    ("presence_penalty", "Presence penalty", -2.0, 2.0, 0.1, 0.0,
      ">0 = less likely to use a word again at all, nudges towards new words and topics."),
-    ("seed", "Seed", 0, 2**31 - 1, 1,
+    ("seed", "Seed", 0, 2**31 - 1, 1, 1,
      "Same seed + same input = (mostly) the same hint: use it to make a run repeatable."),
 ]
-REASONING = ["model default", "none", "low", "medium", "high"]
+REASONING = ["low", "medium", "high", "none"]
 
 
 def model_settings_now() -> tuple:
-    """The overrides as currently set in the sidebar, as ((key, value), ...): empty fields are left out."""
-    chosen = [(key, st.session_state.get(f"setting_{key}")) for key, *_ in NUMBER_SETTINGS]
-    effort = st.session_state.get("setting_reasoning_effort", REASONING[0])
-    if effort != REASONING[0]:
-        chosen.append(("reasoning_effort", effort))
-    return tuple((k, int(v) if k in ("max_tokens", "seed") else v) for k, v in chosen if v is not None)
+    """The overrides as set in the sidebar, as ((key, value), ...): only the ticked settings."""
+    chosen = [(key, st.session_state.get(f"setting_{key}", start))
+              for key, _, _, _, _, start, _ in SETTINGS if st.session_state.get(f"use_{key}")]
+    if st.session_state.get("use_reasoning_effort"):
+        chosen.append(("reasoning_effort", st.session_state.get("setting_reasoning_effort", REASONING[0])))
+    return tuple(chosen)
 
 
 def model_settings_editor(models: list[str]) -> tuple[tuple, int]:
-    """Fields for the model settings; returns (overrides, how often 'Ask again' asks)."""
+    """A checkbox per setting; ticked = a slider to change it. Returns (overrides, 'Ask again' repeats)."""
     if st.button("Reset to the models' own settings", width="stretch"):
-        for key, *_ in NUMBER_SETTINGS:
-            st.session_state[f"setting_{key}"] = None
-        st.session_state["setting_reasoning_effort"] = REASONING[0]
+        for key, *_ in SETTINGS + [("reasoning_effort",)]:
+            st.session_state[f"use_{key}"] = False
     own = "; ".join(f"{m}: temp {model_configs[m].temperature}, max {model_configs[m].max_tokens}"
                     + (f", reasoning {model_configs[m].reasoning_effort}" if model_configs[m].reasoning_effort else "")
                     for m in models if m in model_configs)
-    st.caption(f"For all models at once. Empty = the model's own setting from config/models.toml ({own}).")
-    for key, label, low, high, step, help_text in NUMBER_SETTINGS:
-        st.session_state.setdefault(f"setting_{key}", None)   # empty field = the model's own setting
-        st.number_input(label, min_value=low, max_value=high, step=step, key=f"setting_{key}",
-                        placeholder="model default", help=help_text)
-    st.selectbox("Reasoning effort", REASONING, key="setting_reasoning_effort",
-                 help="How long the model thinks before answering (more tokens, more time). gpt-oss: low, "
-                      "medium or high; 'none' only works for qwen.")
+    st.caption(f"Tick a setting to change it for all models at once. Not ticked = the model's own setting "
+               f"from config/models.toml ({own}).")
+    for key, label, low, high, step, start, help_text in SETTINGS:
+        if not st.checkbox(label, key=f"use_{key}", help=help_text):
+            continue
+        st.session_state.setdefault(f"setting_{key}", start)
+        if key == "seed":
+            st.number_input(label, min_value=low, max_value=high, step=step, key=f"setting_{key}",
+                            label_visibility="collapsed")
+        else:
+            st.slider(label, min_value=low, max_value=high, step=step, key=f"setting_{key}",
+                      label_visibility="collapsed")
+    if st.checkbox("Reasoning effort", key="use_reasoning_effort",
+                   help="How long the model thinks before answering (more tokens, more time). gpt-oss: low, "
+                        "medium or high; 'none' only works for qwen."):
+        st.session_state.setdefault("setting_reasoning_effort", REASONING[0])
+        st.radio("Reasoning effort", REASONING, key="setting_reasoning_effort", horizontal=True,
+                 label_visibility="collapsed")
+    st.divider()
     again = st.slider("'Ask again' repeats per model", 1, 5, 3,
                       help="The 'Ask again' button under the hints asks the last hint this often per model.")
     return model_settings_now(), again
@@ -200,8 +210,11 @@ with st.sidebar:
         strategy = strategies[strategy_name]
         st.caption(strategy.description)
 
-    with st.expander("Model settings" + (f" · {settings_label(model_settings_now())}" if model_settings_now() else "")):
+    # A fixed title: a title that changes makes Streamlit redraw the section closed after every change.
+    with st.expander("Model settings"):
         model_settings, again_count = model_settings_editor(compare_models or [model_name])
+    st.caption(f"Model settings: {settings_label(model_settings)}" if model_settings
+               else "Model settings: the models' own")
 
     with st.expander("Testing tools"):
         show_solution = st.checkbox("Show reference solution")
