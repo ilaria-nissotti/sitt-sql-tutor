@@ -17,7 +17,8 @@ WRONG_CASES = [(t, w) for t in ALL_TASKS for w in t.wrong_answers]
 def test_all_tasks_load():
     ids = [t.id for t in ALL_TASKS]
     assert ids[:15] == [f"P{i}" for i in range(1, 16)]
-    assert ids[15:] == [f"E{i}" for i in range(1, 31)]
+    assert ids[15:45] == [f"E{i}" for i in range(1, 31)]
+    assert ids[45:] == [f"B{i}" for i in range(1, 8)]
     assert len(WRONG_CASES) == 90
 
 
@@ -38,8 +39,8 @@ def test_wrong_answers_are_rejected(task, wrong):
 
 
 @pytest.mark.parametrize("task_id,label,fragment", [
-    ("E10", "C", "misuse of aggregate"),
-    ("E16", "B", "misuse of aggregate"),
+    ("E10", "C", "Conditions on aggregates go into HAVING"),
+    ("E16", "B", "Conditions on aggregates go into HAVING"),
     ("E29", "C", "NOT NULL constraint failed"),
     ("E30", "A", "UNIQUE constraint failed"),
 ])

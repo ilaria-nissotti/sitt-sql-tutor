@@ -303,8 +303,11 @@ def new_database(db_id: str, allow_dml: bool = False, setup_sql: str | None = No
     return conn
 
 
-def friendly_error(error: Exception) -> str:
-    """Translate SQLite error messages that confuse students into plain language."""
+def friendly_error(error: Exception, sql: str = "") -> str:
+    """Translate SQLite error messages that confuse students into plain language.
+
+    sql: the statement that failed, for messages that depend on it (e.g. a missing FROM).
+    """
     text = str(error)
     if "not authorized" in text:
         return "This command is not allowed here (the practice database is read-only for this task)."
@@ -312,6 +315,37 @@ def friendly_error(error: Exception) -> str:
         return "The query took too long and was stopped. Is a join condition missing?"
     if "You can only execute one statement" in text:
         return "Please submit exactly one SQL statement."
+    missing = re.match(r"no such column: (\S+)$", text)
+    if missing and re.match(r"\s*SELECT\b", sql, re.I) and not re.search(r"\bFROM\b", sql, re.I):
+        return (f"Your query has no FROM, so SQL doesn't know which table {missing.group(1)} comes from. "
+                f"Name the table after FROM.")
+    if missing:
+        name = missing.group(1)
+        return (f"There is no column called {name}. Is it a text value? Then it needs single quotes. "
+                f"Otherwise check the spelling of the column name.")
+    near = re.match(r'near "(.*)": syntax error$', text, re.S)
+    if near:
+        word = near.group(1)
+        extra = " Is there a comma right before it?" if word.upper() == "FROM" else ""
+        return (f"SQL could not read your query near \"{word}\". Look just before that spot: a missing or extra "
+                f"comma, a bracket, a quote, or a misspelled keyword?{extra}")
+    if "incomplete input" in text:
+        return "The query ends too early: is a closing bracket or quote missing, or a part after the last keyword?"
+    if text.startswith("unrecognized token"):
+        return "SQL found a character it can't read. Often a quote that is opened but never closed."
+    ambiguous = re.match(r"ambiguous column name: (\S+)$", text)
+    if ambiguous:
+        return (f"The column {ambiguous.group(1)} exists in more than one of your tables. Write the table "
+                f"(or its alias) in front of it, with a dot.")
+    table = re.match(r"no such table: (\S+)$", text)
+    if table:
+        return f"There is no table called {table.group(1)}. Check the spelling against the schema."
+    if text.startswith("misuse of aggregate"):
+        return ("An aggregate function (COUNT, SUM, AVG, ...) is used where it isn't allowed, for example in "
+                "WHERE. Conditions on aggregates go into HAVING.")
+    function = re.match(r"no such function: (\S+)$", text)
+    if function:
+        return f"SQLite doesn't know a function called {function.group(1)}. Check the spelling."
     return text
 
 
@@ -323,7 +357,7 @@ def execute(conn: sqlite3.Connection, sql: str) -> tuple[list[str], list[tuple]]
         columns = [d[0] for d in cursor.description] if cursor.description else []
         return columns, rows
     except (sqlite3.Error, sqlite3.Warning) as error:
-        raise QueryError(friendly_error(error)) from error
+        raise QueryError(friendly_error(error, sql)) from error
 
 
 def run_query(db_id: str, sql: str, allow_dml: bool = False,
