@@ -6,7 +6,7 @@
 
     result = generate_hint(task, student_sql, check_result,
                            strategy=get_strategy("few_shot"),
-                           client=LLMClient.from_name("gemini-flash"))
+                           client=LLMClient.from_name("groq-gpt-oss"))
     print(result.hint)
 
 Every hint is checked automatically for leaks: does it contain the reference

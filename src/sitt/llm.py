@@ -43,6 +43,12 @@ class ModelConfig:
     temperature: float = 0.2
     max_tokens: int = 800           # upper limit for the reply (incl. hidden reasoning)
     reasoning_effort: str | None = None  # "low" | "medium" | "high" for reasoning models (e.g. gpt-oss)
+    no_training: bool = False       # True only if the provider does not train on what we send (see models.toml)
+
+
+def training_allowed() -> bool:
+    """True if SITT_ALLOW_TRAINING=1 is set: then models that may train on our data can be used too."""
+    return os.getenv("SITT_ALLOW_TRAINING", "").strip() == "1"
 
 
 @dataclass(frozen=True)
@@ -95,6 +101,14 @@ class LLMClient:
         self.max_retries = max_retries
         self.last_usage = TokenUsage()   # tokens used by the most recent call
         self._client = None
+
+        # Student queries and task texts go to the provider: never to one that may train on them.
+        if not config.no_training and not training_allowed():
+            raise LLMError(
+                f"Model '{config.name}' is blocked: its provider may use what we send for training. "
+                f"Choose a model marked no_training = true in config/models.toml "
+                f"(e.g. groq-gpt-oss, openai-mini, claude-haiku, ollama-llama)."
+            )
 
         if config.provider == "offline":
             return

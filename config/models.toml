@@ -15,6 +15,10 @@
 #   reasoning_effort  for reasoning models only: "low", "medium" or "high" (optional).
 #                These models think in hidden tokens that count against your quota;
 #                "low" uses far fewer tokens and is plenty for short hints.
+#   no_training  true = the provider does not train on what we send (student queries, task texts).
+#                Models without it are blocked with an error message. Set it only after checking
+#                the provider's data terms. To use a blocked model anyway (e.g. for an evaluation
+#                run without student data), set SITT_ALLOW_TRAINING=1 in .env.
 #
 # API keys never go in this file: put them in .env (see .env.example).
 
@@ -27,6 +31,7 @@ default = "groq-gpt-oss"
 base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
 model = "gemini-3.5-flash-lite"
 api_key_env = "GEMINI_API_KEY"
+no_training = false   # free tier: Google may train on prompts and humans may read them (paid tier: no)
 
 # Larger Gemini model. On free-tier keys it often answers "503" (no capacity);
 # try it at quieter times or with a paid key.
@@ -34,6 +39,7 @@ api_key_env = "GEMINI_API_KEY"
 base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
 model = "gemini-3.8-flash"
 api_key_env = "GEMINI_API_KEY"
+no_training = false   # same terms as gemini-flash-lite
 
 # --- Groq (free tier, open models, very fast) -------------------------------
 [models.groq-gpt-oss]
@@ -41,17 +47,20 @@ base_url = "https://api.groq.com/openai/v1"
 model = "openai/gpt-oss-120b"
 api_key_env = "GROQ_API_KEY"
 reasoning_effort = "low"
+no_training = true    # turn on Zero Data Retention: console.groq.com > Settings > Data Controls
 
 [models.groq-gpt-oss-20b]          # smaller sibling of gpt-oss-120b, own daily limit
 base_url = "https://api.groq.com/openai/v1"
 model = "openai/gpt-oss-20b"
 api_key_env = "GROQ_API_KEY"
 reasoning_effort = "low"
+no_training = true    # same Groq account settings as groq-gpt-oss
 
 [models.groq-qwen]                 # Alibaba Qwen, own daily limit
 base_url = "https://api.groq.com/openai/v1"
 model = "qwen/qwen3.8-27b"
 api_key_env = "GROQ_API_KEY"
+no_training = true    # same Groq account settings as groq-gpt-oss
 
 # --- OpenRouter (many models behind one key) --------------------------------
 [models.openrouter]
@@ -59,6 +68,7 @@ base_url = "https://openrouter.ai/api/v1"
 model = "openai/gpt-oss-120b:free"
 api_key_env = "OPENROUTER_API_KEY"
 reasoning_effort = "low"
+no_training = false   # free models: about half run on providers that may train on prompts
 
 # The same model as ollama-llama (Llama 3.1 8B), but hosted online: closest to what works best locally.
 # (Groq retired llama-3.1-8b-instant for free accounts in August 2026.) Check the providers tab on
@@ -67,32 +77,38 @@ reasoning_effort = "low"
 base_url = "https://openrouter.ai/api/v1"
 model = "meta-llama/llama-3.1-8b-instruct:free"
 api_key_env = "OPENROUTER_API_KEY"
+no_training = false   # free model: the provider may train on prompts
 
 [models.openrouter-llama-8b]        # paid: a few cents per million tokens
 base_url = "https://openrouter.ai/api/v1"
 model = "meta-llama/llama-3.1-8b-instruct"
 api_key_env = "OPENROUTER_API_KEY"
+no_training = false   # true only after turning off "providers that may train" in your OpenRouter settings
 
 # --- OpenAI (paid) ----------------------------------------------------------
 [models.openai-mini]
 base_url = "https://api.openai.com/v1"
 model = "gpt-4.1-mini"
 api_key_env = "OPENAI_API_KEY"
+no_training = true    # OpenAI does not train on API data by default
 
 # --- Anthropic Claude (paid, via its OpenAI-compatible endpoint) ------------
 [models.claude-haiku]
 base_url = "https://api.anthropic.com/v1/"
 model = "claude-haiku-5-5"
 api_key_env = "ANTHROPIC_API_KEY"
+no_training = true    # Anthropic does not train on API data by default
 
 # --- Ollama (runs locally, free, nothing leaves your computer) --------------
 # Install Ollama, then run e.g. `ollama pull llama3.1:8b`.
 [models.ollama-llama]
 base_url = "http://localhost:11434/v1"
 model = "llama3.1:8b"
+no_training = true    # runs on your own computer
 
 # --- Offline (no LLM) --------------------------------------------------------
 # Returns a placeholder instead of calling an API. Use it to test the
 # pipeline (e.g. the Excel output) without an API key or costs.
 [models.offline]
 provider = "offline"
+no_training = true    # no LLM at all
