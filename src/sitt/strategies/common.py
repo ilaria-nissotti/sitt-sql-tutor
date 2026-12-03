@@ -27,6 +27,9 @@ class HintContext:
     student_sql: str               # what the student submitted
     check: CheckResult             # what the checker found (error message, row differences, ...)
     previous_hints: tuple[str, ...] = field(default_factory=tuple)  # hints already given for this task
+    # For each earlier hint: the concept ids of the mistakes it was about (same order as previous_hints).
+    # Lets a strategy go one step further per mistake; empty when unknown (e.g. in the evaluation).
+    previous_problems: tuple[tuple[str, ...], ...] = field(default_factory=tuple)
 
     @property
     def schema(self) -> str:

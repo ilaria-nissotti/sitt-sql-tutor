@@ -115,7 +115,7 @@ def problems_with_hint(ctx: HintContext, hint: str) -> str:
 
 
 def complete_checked(llm, messages: list[dict], parse, ctx: HintContext, attempts: int = 3,
-                     transcript: list[str] | None = None) -> str:
+                     transcript: list[str] | None = None, extra_check=None) -> str:
     """Ask for a hint, check it, and ask again with the reason if it fails (at most `attempts` calls).
 
     Returns the first hint that passes; if none passes, the last one (the leak check
@@ -127,7 +127,7 @@ def complete_checked(llm, messages: list[dict], parse, ctx: HintContext, attempt
     for attempt in range(1, attempts + 1):
         reply = llm.complete(messages)
         hint = parse(reply)
-        problem = problems_with_hint(ctx, hint)
+        problem = problems_with_hint(ctx, hint) or (extra_check(hint) if extra_check else "")
         transcript.append(f"[attempt {attempt}]\n{reply}\n[check] {problem or 'passed'}")
         if not problem:
             return hint

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 
 from sitt.checker import CheckResult, check_query
 from sitt.llm import LLMClient, LLMError
@@ -44,6 +44,7 @@ class HintResult:
     leak_reason: str = ""
     error: str = ""                 # set if the LLM call failed
     calls: int = 1                  # number of LLM calls (multi-step strategies make several)
+    cached: bool = False            # reused from the hint cache (no model call)
 
 
 class _CountingLLM:
@@ -68,11 +69,34 @@ class _CountingLLM:
 
 
 def generate_hint(task: Task, student_sql: str, check: CheckResult, strategy: Strategy,
-                  client: LLMClient, previous_hints: tuple[str, ...] = ()) -> HintResult:
-    """Ask the LLM for one hint using the given strategy. Never raises for API errors."""
-    ctx = HintContext(task=task, student_sql=student_sql, check=check, previous_hints=previous_hints)
+                  client: LLMClient, previous_hints: tuple[str, ...] = (),
+                  previous_problems: tuple[tuple[str, ...], ...] = (), cache=None) -> HintResult:
+    """Ask the LLM for one hint using the given strategy. Never raises for API errors.
+
+    previous_problems: per earlier hint, the concept ids of the mistakes it was about.
+    cache: a sitt.hint_cache.HintCache. The same prompt then gets the same hint without a model
+           call (result.cached = True). Only hints without errors and without a suspected leak are stored.
+    """
+    ctx = HintContext(task=task, student_sql=student_sql, check=check, previous_hints=previous_hints,
+                      previous_problems=previous_problems)
+    if cache is None:
+        return _generate_uncached(ctx, strategy, client)
+    from sitt.hint_cache import prompt_key   # here, to keep this module importable on its own
+
+    key = prompt_key(client.name, strategy.name, strategy.build_messages(ctx))
+    stored = cache.get(key)
+    if stored is not None:
+        return replace(HintResult(**stored), seconds=0.0, prompt_tokens=0, reply_tokens=0, calls=0, cached=True)
+    result = _generate_uncached(ctx, strategy, client)
+    if result.hint and not result.error and not result.leak_suspected:
+        cache.put(key, asdict(result))
+    return result
+
+
+def _generate_uncached(ctx: HintContext, strategy: Strategy, client: LLMClient) -> HintResult:
     if strategy.generate is not None:
         return _generate_multi_call(ctx, strategy, client)
+    task = ctx.task
     messages = strategy.build_messages(ctx)
 
     start = time.perf_counter()

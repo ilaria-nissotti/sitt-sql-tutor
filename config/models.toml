@@ -60,6 +60,19 @@ model = "openai/gpt-oss-120b:free"
 api_key_env = "OPENROUTER_API_KEY"
 reasoning_effort = "low"
 
+# The same model as ollama-llama (Llama 3.1 8B), but hosted online: closest to what works best locally.
+# (Groq retired llama-3.1-8b-instant for free accounts in August 2026.) Check the providers tab on
+# openrouter.ai if a name stops working; names and prices change.
+[models.openrouter-llama-8b-free]   # free, but strongly rate-limited
+base_url = "https://openrouter.ai/api/v1"
+model = "meta-llama/llama-3.1-8b-instruct:free"
+api_key_env = "OPENROUTER_API_KEY"
+
+[models.openrouter-llama-8b]        # paid: a few cents per million tokens
+base_url = "https://openrouter.ai/api/v1"
+model = "meta-llama/llama-3.1-8b-instruct"
+api_key_env = "OPENROUTER_API_KEY"
+
 # --- OpenAI (paid) ----------------------------------------------------------
 [models.openai-mini]
 base_url = "https://api.openai.com/v1"
