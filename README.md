@@ -43,6 +43,15 @@ sitt-sql-tutor/
 │   ├── llm.py                 talks to the LLM chosen in config/models.toml
 │   ├── hints.py               builds a hint with a strategy and checks it for leaks
 │   ├── diagnosis.py           finds the mistake with code (rules + clause comparison), used by "improved" strategies
+│   ├── concepts.py            the SQL concepts that connect slides, tasks and mistakes (data/concepts.json)
+│   ├── slides.py              what SITT knows about a student's slides: numbers + concept ids only (SlideMap)
+│   ├── slide_picker.py        "My lecture slides" component for Streamlit pages
+│   ├── sql_editor.py          query editor that marks the wrong parts (①, ②) of a checked query
+│   ├── units.py               the 12 course topics (data/units.json) and which tasks belong to them
+│   ├── progress.py            XP, streak, mastery, level and badges, computed from a list of events
+│   ├── profile_store.py       keeps the progress profile in the student's browser
+│   ├── ui/                    shared Streamlit screens: practice.py (task, editor, tutor), style.py, student.py
+│   ├── components/            browser code: slide reading/matching, query editor, profile storage
 │   └── strategies/            one file per prompting strategy
 │       ├── common.py              shared pieces: tutor rules, case description
 │       ├── zero_shot.py           baseline
@@ -52,13 +61,21 @@ sitt-sql-tutor/
 │       ├── _improved.py           shared pieces of the "improved" group (stricter rules, hint checks)
 │       └── diff_guided.py, self_check.py, ...   the "improved" strategies (see below)
 ├── scripts/               PROGRAMS YOU RUN
-│   ├── app.py                 browser UI for testing single tasks (Streamlit)
+│   ├── sitt_app.py            THE STUDENT APP: Home, Practice, Theory, Game (pages in sitt_pages/)
+│   ├── app.py                 testing page for the team: any task with any model/strategy (Streamlit)
 │   ├── tutor.py               interactive tutor in the terminal
 │   ├── run_eval.py            evaluates strategies/models on the evaluation set
-│   └── rating.py              blind rating sheet across models + summary of the ratings
+│   ├── rating.py              blind rating sheet across models + summary of the ratings
+│   ├── slides_check.py        try the lecture-slide matching and check that slides stay local
+│   └── mistake_audit.py       applies typical student mistakes to every task: does the diagnosis explain them?
 ├── config/
 │   └── models.toml            list of LLMs that can be used
 ├── data/                  INPUT
+│   ├── concepts.json                      SQL concepts: slide keywords, SQL patterns, concept cards
+│   ├── units.json                         the 12 topics (units) as groups of concepts, with badge names
+│   ├── badges.json                        badges besides the one per unit
+│   ├── checks.json                        check-yourself questions for the Theory page
+│   ├── basic_tasks.json                   starter tasks B1-B7 for units 1 and 2
 │   ├── sql_practice_tasks.xlsx            practice tasks + SwissData database
 │   └── sql_evaluation_set_combined.xlsx   exam-style tasks with wrong answers + Fund Awards database
 ├── output/                RESULTS of run_eval.py, one folder per model
@@ -67,6 +84,8 @@ sitt-sql-tutor/
 ├── tests/                 automated tests (pytest)
 ├── .streamlit/config.toml colours of the browser UI
 ├── PROMPT_TESTING_GUIDE.md   how to write and test your own hint prompt
+├── SLIDES_INTEGRATION_PLAN.md   plan for lecture slides + publishing on Streamlit (in progress)
+├── COURSE_FEATURES_PLAN.md   plan for topics, exercise sheets, gamification and the real UI
 ├── pyproject.toml         package definition + test settings
 ├── requirements.txt       dependencies
 └── .env.example           template for API keys (copy to .env)
@@ -105,6 +124,25 @@ pytest
 ```
 
 ---
+
+## The student app
+
+```bash
+streamlit run scripts/sitt_app.py
+```
+
+Four tabs, following our design PDF:
+
+| Tab | What it shows |
+|---|---|
+| **Home** | "Continue where you stopped", the practice days of this week and the streak, and the learning path: 12 unit cards with status, slide range from the student's own slides, and progress |
+| **Practice** | one task at a time, by unit ("Unit 4 · Task 3 of 8"), with the mastery line. The practice screen below, plus XP when a task is solved, "Solve now: +30 XP" and the three hint levels |
+| **Theory** | where you are in the course, the topics, an explanation per concept, buttons to the student's slides, and a check-yourself question per unit (+10 XP). A chat over the slides comes later (it needs a local model, the slides are confidential) |
+| **Game** | streak, XP, level, tasks solved, badges (earned and what's missing), how XP is earned, nickname. The leaderboard waits for the shared database |
+
+**Progress** (XP, streak, badges) is computed from a list of events ("solved B1 without a hint on 2026-12-03") in `src/sitt/progress.py`. The events are kept in the student's own browser (`localStorage`), so they survive reloads; they are lost only in another browser, a private window, or when the browser data is cleared. Rules (XP values, mastery after 5 tasks without a hint, one freeze day per month) are constants at the top of `progress.py`.
+
+Hints use `SITT_MODEL` / `SITT_STRATEGY` (default `ollama-llama` / `self_check_ladder`). For the deployed app, set `SITT_MODEL` to a cloud model: ollama only runs on your own laptop.
 
 ## Testing single tasks in the browser
 
@@ -348,7 +386,23 @@ All tasks and data come from the two Excel workbooks in [data/](data/):
 - **Editing data or tasks:** change the Excel file. Each table is a sheet, and the first row holds the column names. New task rows are picked up automatically, because columns are found by their header ("Task", "Solution", "Wrong Answer A", "Why A is wrong", ...).
 - **Table structure** (columns, keys, constraints) is defined in [src/sitt/database.py](src/sitt/database.py). If you add a column in Excel, add it there too. SITT reports a clear error if a sheet and the definition don't match.
 - **Sorting:** row order is only checked where the task asks for it. This is set in `TASK_OVERRIDES` in [src/sitt/tasks.py](src/sitt/tasks.py).
+- **Concepts:** every task is tagged with SQL concepts from [data/concepts.json](data/concepts.json) (e.g. `GROUP_BY, HAVING`). Tags are detected from the gold query automatically; to set them by hand, add a column "Concepts" to the task sheet. The column always wins, and unknown ids are reported when the tasks are loaded.
 - The "Quiz Format" sheet is not used yet.
+
+---
+
+## Lecture slides (in progress)
+
+Students can open their own lecture slides (PDF) so that tasks and hints can point to the right slide. The slides are read **in the student's browser** and never uploaded: Python only receives lecture and slide numbers plus concept ids, and [src/sitt/slides.py](src/sitt/slides.py) rejects anything else. The full plan is in [SLIDES_INTEGRATION_PLAN.md](SLIDES_INTEGRATION_PLAN.md).
+
+```bash
+streamlit run scripts/slides_check.py
+```
+
+Click **Upload slides** in the sidebar and choose your PDFs (one per lecture), a ZIP of them, or use **Upload a folder**. Click a slide button to open the slide large (← → to browse, Esc to close). The page shows where each concept is introduced, which tasks fit each lecture, and everything the server received. It also explains how to confirm in the browser's network tab that no slide content is uploaded.
+
+- **Never use `st.file_uploader` for slides:** it sends the file to the server. A test checks for this.
+- The matching rules (keywords and title words per concept) are in [data/concepts.json](data/concepts.json); the browser code is in [src/sitt/components/](src/sitt/components/).
 
 ---
 
