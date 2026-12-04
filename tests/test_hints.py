@@ -150,6 +150,25 @@ def test_missing_api_key_gives_clear_error(monkeypatch):
         LLMClient.from_name("groq-gpt-oss")
 
 
+def test_model_that_may_train_is_blocked(monkeypatch):
+    from sitt.llm import LLMError
+    monkeypatch.delenv("SITT_ALLOW_TRAINING", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy")
+    with pytest.raises(LLMError, match="training"):
+        LLMClient.from_name("gemini-flash-lite")
+
+
+def test_blocked_model_allowed_with_override(monkeypatch):
+    monkeypatch.setenv("SITT_ALLOW_TRAINING", "1")
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy")
+    assert LLMClient.from_name("gemini-flash-lite").name == "gemini-flash-lite"
+
+
+def test_default_model_does_not_train():
+    configs, default = load_model_configs()
+    assert configs[default].no_training
+
+
 # --- evaluation runner ------------------------------------------------------
 
 def test_eval_writes_one_excel_per_strategy(tmp_path):

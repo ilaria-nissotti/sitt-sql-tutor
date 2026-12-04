@@ -466,6 +466,8 @@ Some free tiers (e.g. Gemini's free tier) may use prompts for training. That is 
 
 Status of the models in `config/models.toml`: **`ollama-llama`** runs locally (nothing leaves your computer) and is the model we currently use. Gemini's free tier trains on prompts, so it is **not** suitable for confidential data. Groq states that it does not train on API data; turn on Zero Data Retention in its console before sending anything confidential.
 
+**This is enforced in the code:** every model in `config/models.toml` has `no_training = true` or `false`. A model with `false` (Gemini free tier, OpenRouter) is blocked with an error message wherever it is used (testing page, student app, tutor, evaluation). Allowed: `groq-*`, `openai-mini`, `claude-haiku`, `ollama-llama`, `offline`. For a test without student data you can unblock them with `SITT_ALLOW_TRAINING=1` in `.env`; never set it in the deployed app.
+
 ---
 
 ## Design principles
