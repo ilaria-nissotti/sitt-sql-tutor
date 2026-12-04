@@ -163,6 +163,21 @@ python scripts/rating.py summarize
 
 ---
 
+## 5. Run the gold-standard test set (12 cases) and score it
+
+The 12 shared cases from `SITT_Gold_Standard.pdf` (T01-T08 normal mistakes, T09-T12 bad inputs) are in `data/gold_standard_cases.json`. This runs your prompt on them and writes a scoring sheet with the rubric (gates G1-G3 pass/fail, C1-C5 0/1/2, total 0-10):
+
+```bash
+python scripts/run_gold.py my_prompt --model ollama-llama              # all 12 cases
+python scripts/run_gold.py my_prompt --model ollama-llama --quick      # quick set: T02, T04, T07, T09, T11
+python scripts/run_gold.py my_prompt --cases T02 T09 T11 --runs 3      # any cases, 3 runs each
+python scripts/run_gold.py my_prompt self_check --runs 3               # compare prompts in one sheet
+```
+
+T05 automatically gets a second hint (escalation check). The sheet lands in `output/gold/<model>/`: fill in the yellow columns (dropdowns); the total and the *Summary* sheet (average per prompt) fill in by themselves. The automatic leak check only catches exact pieces of the solution, so still check G1 by hand.
+
+---
+
 ## Common problems
 
 | Problem | Fix |
