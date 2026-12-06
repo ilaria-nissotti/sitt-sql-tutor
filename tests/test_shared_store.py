@@ -172,3 +172,32 @@ def test_a_failed_leaderboard_is_not_cached(db):
     board = student.leaderboard()
     assert board is not None and board[0].nickname == "tina"
     student.refresh_leaderboard()
+
+
+def test_save_stores_the_total_xp(db):
+    db.reply = FakeResponse(201, None)
+    shared_store.save(Profile(ID_A, "tina", (Event("solved", "P1", "2026-12-08"),)), True, today=TODAY)
+    assert db.calls[0]["json"]["xp_total"] > 0
+    shared_store.save(Profile(ID_B, "new"), False, today=TODAY)
+    assert db.calls[1]["json"]["xp_total"] == 0
+
+
+def test_save_works_without_the_xp_column(db, monkeypatch):
+    """Before `xp_total` is added in Supabase, the profile is still saved (without the XP)."""
+    replies = iter([FakeResponse(400, {"code": "PGRST204", "message": "Could not find the 'xp_total' column of "
+                                                                      "'profiles' in the schema cache"}),
+                    FakeResponse(201, None)])
+
+    def fake_request(method, url, params=None, json=None, headers=None, timeout=None):
+        db.calls.append({"method": method, "json": json})
+        return next(replies)
+
+    monkeypatch.setattr(shared_store.requests, "request", fake_request)
+    assert shared_store.save(Profile(ID_A, "tina"), True)
+    assert "xp_total" in db.calls[0]["json"] and "xp_total" not in db.calls[1]["json"]
+
+
+def test_other_save_errors_are_not_retried(db):
+    db.reply = FakeResponse(500, {"message": "down"})
+    assert shared_store.save(Profile(ID_A, "tina"), True) is False
+    assert len(db.calls) == 1

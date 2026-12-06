@@ -9,7 +9,8 @@ Without them `enabled()` is False and the app keeps progress only in the browser
 
 One table, `profiles` (see README, "Shared progress"): id (the browser's random id), nickname,
 on_leaderboard (opt-in, default false), events (the same list the browser keeps, see
-sitt.progress.profile_to_dict) and updated_at. Nothing from slides or queries is stored.
+sitt.progress.profile_to_dict), xp_total (total XP, for reading the table) and updated_at.
+Nothing from slides or queries is stored.
 
 Every call is best effort: a network or database error is logged and the caller gets None / [],
 so the app never fails because the database is unreachable.
@@ -21,10 +22,12 @@ import logging
 import os
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from functools import lru_cache
 
 import requests
 
 from sitt.progress import Profile, ProfileError, profile_from_dict, profile_to_dict, summarize
+from sitt.tasks import load_tasks
 
 log = logging.getLogger(__name__)
 
@@ -45,8 +48,10 @@ def enabled() -> bool:
     return bool(url and key)
 
 
-def _request(method: str, params: dict | None = None, json=None, prefer: str = ""):
-    """One call to the table through Supabase's Data API. Returns the response, or None on any error."""
+def _request(method: str, params: dict | None = None, json=None, prefer: str = "", errors: list | None = None):
+    """One call to the table through Supabase's Data API. Returns the response, or None on any error.
+
+    errors: if given, the text of a refused request (status 400 or more) is added to it."""
     url, key = _settings()
     headers = {"apikey": key, "Content-Type": "application/json"}
     if not key.startswith("sb_"):          # older projects: the service_role key is a JWT
@@ -61,6 +66,8 @@ def _request(method: str, params: dict | None = None, json=None, prefer: str = "
         return None
     if response.status_code >= 400:
         log.warning("Shared progress: %s -> %s %s", method, response.status_code, response.text[:200])
+        if errors is not None:
+            errors.append(response.text)
         return None
     return response
 
@@ -88,13 +95,31 @@ def load(profile_id: str) -> Stored | None:
     return Stored(profile, bool(row.get("on_leaderboard")))
 
 
-def save(profile: Profile, on_leaderboard: bool) -> bool:
-    """Insert or update the profile. True if it was saved."""
+@lru_cache(maxsize=1)
+def _tasks() -> tuple:
+    return load_tasks()
+
+
+def save(profile: Profile, on_leaderboard: bool, today: date | None = None) -> bool:
+    """Insert or update the profile. True if it was saved.
+
+    Also stores xp_total, the player's total XP (computed from the events, as the app shows it), so
+    it can be read in Supabase's Table Editor. If the table has no xp_total column yet, the profile
+    is saved without it.
+    """
     data = profile_to_dict(profile)
     row = {"id": profile.id, "nickname": profile.nickname, "events": data["events"],
            "on_leaderboard": bool(on_leaderboard and profile.nickname),   # no nickname, no leaderboard
-           "updated_at": datetime.now(timezone.utc).isoformat()}
-    return _request("POST", json=row, prefer="resolution=merge-duplicates,return=minimal") is not None
+           "updated_at": datetime.now(timezone.utc).isoformat(),
+           "xp_total": summarize(profile, _tasks(), today or date.today()).xp_total}
+    prefer = "resolution=merge-duplicates,return=minimal"
+    errors: list[str] = []
+    if _request("POST", json=row, prefer=prefer, errors=errors) is not None:
+        return True
+    if any("xp_total" in e for e in errors):          # the column wasn't added (yet): save the rest
+        without_xp = {k: v for k, v in row.items() if k != "xp_total"}
+        return _request("POST", json=without_xp, prefer=prefer) is not None
+    return False
 
 
 @dataclass(frozen=True)
