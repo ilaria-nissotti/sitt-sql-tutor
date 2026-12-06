@@ -75,16 +75,29 @@ def summary() -> Summary:
     return summarize(get_profile(), all_tasks(), today())
 
 
+class _Unavailable(Exception):
+    """The database didn't answer. Raised inside the cached function, so a failure is not cached."""
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def _leaderboard(day: str):
-    return shared_store.leaderboard(all_tasks(), date.fromisoformat(day))
+    entries = shared_store.leaderboard(all_tasks(), date.fromisoformat(day))
+    if entries is None:
+        raise _Unavailable
+    return entries
 
 
 def leaderboard():
     """The weekly leaderboard (sitt.shared_store.Entry list, refreshed at most every 30 s).
 
-    None when there is no shared database or it can't be reached right now."""
-    return _leaderboard(today().isoformat()) if shared_store.enabled() else None
+    None when there is no shared database or it can't be reached right now. Only answers are
+    cached: after a failure the next page load asks the database again."""
+    if not shared_store.enabled():
+        return None
+    try:
+        return _leaderboard(today().isoformat())
+    except _Unavailable:
+        return None
 
 
 def refresh_leaderboard() -> None:

@@ -160,3 +160,15 @@ def test_profile_from_browser_is_merged_with_the_database(db, monkeypatch):
     saves = [c for c in db.calls if c["method"] == "POST"]
     assert saves and sorted(e[1] for e in saves[-1]["json"]["events"]) == ["P1", "P2"]
     assert saves[-1]["json"]["on_leaderboard"] is True
+
+
+def test_a_failed_leaderboard_is_not_cached(db):
+    """One failed request must not hide the leaderboard for 30 s: the next call asks again."""
+    from sitt.ui import student
+    student.refresh_leaderboard()
+    db.reply = FakeResponse(500, {"message": "temporarily down"})
+    assert student.leaderboard() is None
+    db.reply = FakeResponse(200, [{"id": ID_A, "nickname": "tina", "events": [solved("P1", day=date.today().isoformat())]}])
+    board = student.leaderboard()
+    assert board is not None and board[0].nickname == "tina"
+    student.refresh_leaderboard()

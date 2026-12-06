@@ -29,7 +29,7 @@ from sitt.progress import Profile, ProfileError, profile_from_dict, profile_to_d
 log = logging.getLogger(__name__)
 
 TABLE = "profiles"
-TIMEOUT = 8          # seconds per request
+TIMEOUT = 15         # seconds per request (a free Supabase project can be slow to answer the first call)
 LEADERBOARD_SIZE = 10
 
 
