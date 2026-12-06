@@ -1,12 +1,14 @@
 """Practice: solve a task, see the result, get hints, see how the query runs.
 
-Layout:  task, then the tutor right under it | your query, your result, how your query runs
-         schema and sample rows below
-(Two columns instead of the design's three, so a 13" laptop needs less scrolling.)
+Layout:  task and schema | your query, your result, how your query runs | tutor
+         sample rows below
+(The schema sits under the task, next to the editor, so looking up a column needs no scrolling.)
 Checking: sitt.checker (no LLM). The editor marks the diagnosed mistakes (①, ②). Hints: sitt.hints
 with SITT_MODEL / SITT_STRATEGY (default self_check_ladder: three levels), with the hint cache and
 the daily hint limit. The logic is shared with scripts/sitt_app.py via sitt.ui.practice, so both
 apps behave the same; this file only draws it in the design.
+A/B test (sitt.ab_test, on unless SITT_AB_TEST=off): each hint is written by two prompts, shown as
+Option A and B; the student picks one (and may say why) before the next hint; the vote is saved.
 
 Testing mode (sidebar of app/main.py, see sitt.ui.testing): hints come from the model and strategy
 chosen there, exactly as on the testing page scripts/app.py (sitt.ui.practice with testing=True):
@@ -19,6 +21,7 @@ hint cache and no daily hint limit, as on the testing page.
 import streamlit as st
 
 import ui
+from sitt import ab_test
 from sitt.chat import ChatError, answer_task_question
 from sitt.checker import check_query
 from sitt.database import table_preview, table_schema
@@ -113,10 +116,9 @@ with head_r:
         if st.button("Theory", width="content", help="Explanations and slides for this unit"):
             ui.open_theory(unit.id)
 
-# Two columns: task and tutor | your query and result ---------------------------------------
-with st.container(key="cols2"):
-    left, mid = st.columns([1.3, 2], gap="medium")
-right = left                                  # the tutor is drawn in the left column, under the task
+# Three columns: task and schema | your query and result | tutor -----------------------------
+with st.container(key="cols3"):
+    left, mid, right = st.columns([1.15, 2.05, 1.2], gap="medium")
 
 with left:
     with st.container(key="card_task"):
@@ -141,6 +143,22 @@ with left:
         with st.container(key="card_solution"):
             st.html('<b>Reference solution</b> <span class="muted small">(testing only)</span>')
             st.code(task.gold_sql, language="sql")
+
+    # Schema under the task, next to the editor: small cards, two side by side when there is room.
+    with st.container(key="card_schema"):
+        cards = ""
+        for table, columns in table_schema(task.db_id).items():
+            rows = "".join(
+                f'<div class="schemacol"><span style="{"text-decoration:underline" if c.is_key else ""}">'
+                f'{ui.h(c.name)}</span>'
+                + (f' <span class="ref" title="{ui.h(c.references)}">→ {ui.h(c.references.split(".")[0])}</span>'
+                   if c.references else "")
+                + '</div>'
+                for c in columns)
+            cards += (f'<div class="schemacard"><div class="schemahead">{ui.h(table)}</div>'
+                      f'<div style="padding:.2rem 0">{rows}</div></div>')
+        st.html('<b>Schema</b> <span class="muted" style="font-size:.72rem">keys underlined · → links to '
+                f'another table</span><div class="schemagrid">{cards}</div>')
 
 with mid:
     with st.container(key="editor"):
@@ -261,13 +279,85 @@ def ask_hint():
         state["chat"].append(("error", "The tutor's hint gave too much away, so it was held back. Please try again."))
         return
     hint_limit().record(profile.id, today())
-    state["hints"].append({
+    state["hints"].append(hint_entry(result))
+
+
+def hint_entry(result):
+    return {
         "text": result.hint, "model": result.model, "strategy": result.strategy,
         "leak": False, "leak_reason": "", "prompt": result.messages, "reply": result.raw_reply,
         "mistakes": mistake_concepts(task, state["checked_sql"]),
         "problems": query_problems(task, state["checked_sql"]),
         "sql": state["checked_sql"], "cached": result.cached,
-    })
+    }
+
+
+def ask_hint_ab():
+    """A/B test (sitt.ab_test): both prompts write a hint, shown as Option A and B in random order.
+    If only one of them gives a usable hint, it is shown as a normal hint (no vote)."""
+    strategies = available_strategies()
+    if any(name not in strategies for name in ab_test.STRATEGIES):
+        return ask_hint()
+    try:
+        clients = ui.ab_clients(ab_test.STRATEGIES)
+    except LLMError as error:
+        state["chat"].append(("error", f"Hints are not available: {error}"))
+        return
+    with st.spinner("Two tutors are writing a hint …"):
+        results = ab_test.generate_pair(task, state["checked_sql"], check,
+                                        {n: strategies[n] for n in ab_test.STRATEGIES}, clients,
+                                        state["hints"], cache=hint_cache())
+    good = {name: r for name, r in results.items() if ab_test.usable(r)}
+    if not good:
+        leaked = any(r.leak_suspected for r in results.values())
+        errors = "; ".join(r.error for r in results.values() if r.error) or "empty answer"
+        state["chat"].append(("error", "The tutor's hint gave too much away, so it was held back. Please try again."
+                              if leaked else f"No hint this time: {errors}. Please try again."))
+        return
+    hint_limit().record(profile.id, today())
+    main = good.get(ab_test.STRATEGIES[0]) or next(iter(good.values()))
+    entry = hint_entry(main)
+    if len(good) == len(ab_test.STRATEGIES):
+        entry["ab"] = {"order": ab_test.shuffled(ab_test.STRATEGIES), "choice": None,
+                       "hints": {n: {"text": r.hint, "model": r.model, "cached": r.cached} for n, r in good.items()}}
+    state["hints"].append(entry)
+
+
+def vote(i, hint, letter, reason):
+    """The student picked Option A or B of hint i: save the vote; the picked hint becomes the hint."""
+    ab = hint["ab"]
+    row = ab_test.vote_row(profile_id=profile.id, nickname=profile.nickname, task_id=task.id, hint_number=i,
+                           student_sql=hint["sql"], ab=ab, chosen=letter, reason=reason)
+    ab["saved"] = ab_test.save_vote(row)
+    ab["choice"] = letter
+    picked = ab["order"][0 if letter == "A" else 1]
+    hint.update(text=ab["hints"][picked]["text"], strategy=picked, model=ab["hints"][picked]["model"])
+
+
+def vote_pending() -> bool:
+    return any(h.get("ab", {}).get("choice", "") is None for h in state["hints"])
+
+
+def ab_round(i, hint):
+    """An A/B round in the tutor: both hints, then the vote (or which one was picked)."""
+    ab = hint["ab"]
+    level = f"Hint {i} · {HINT_LEVELS[i - 1]}" if i <= len(HINT_LEVELS) else f"Hint {i}"
+    st.html(f'<div class="small muted" style="margin:.2rem 0 -.2rem">{ui.h(level)}: two tutors answered. '
+            'Which hint helps you more?</div>')
+    for letter, name in zip("AB", ab["order"]):
+        picked = ab["choice"] == letter
+        bubble("hint", ab["hints"][name]["text"], f"Option {letter}" + (" · ✓ your pick" if picked else ""))
+    if ab["choice"] is None:
+        with st.form(key=f"vote_{task.id}_{i}", border=False):
+            reason = st.text_area("Why? (optional)", key=f"why_{task.id}_{i}", height=68,
+                                  placeholder="e.g. clearer, points at my mistake, doesn't give too much away …")
+            a = st.form_submit_button("Option A helps more", width="stretch")   # stacked: the tutor column is narrow
+            b = st.form_submit_button("Option B helps more", width="stretch")
+        if a or b:
+            vote(i, hint, "A" if a else "B", reason)
+            st.rerun()
+    else:
+        st.caption(f"Thanks! You picked Option {ab['choice']}.")
 
 
 def ask_question():
@@ -340,6 +430,8 @@ with right:
             if testing:
                 bubble("hint", hint["text"], testing_label(i, hint),
                        f"⚠ Possible leak: {hint['leak_reason']}" if hint.get("leak") else "")
+            elif "ab" in hint:                         # A/B test: two hints and the vote
+                ab_round(i, hint)
             else:
                 bubble("hint", hint["text"], f"Hint {i} · {HINT_LEVELS[i - 1]}" if i <= len(HINT_LEVELS) else f"Hint {i}")
             linked.append(hint_link(slides, {**hint, "n": i}, task, linked))   # slide or concept card
@@ -368,15 +460,18 @@ with right:
             else:
                 left_today = hint_limit().left(profile.id, today())
                 st.html(f'<div class="small muted">Hints left today: {left_today} of {hint_limit().per_day}</div>')
-            can_hint = check is not None and not check.correct and used < MAX_HINTS and left_today > 0
+            pending = not testing and vote_pending()          # A/B test: vote before the next hint
+            can_hint = check is not None and not check.correct and used < MAX_HINTS and left_today > 0 and not pending
             if st.button("Get a hint" if not used else "Next hint", width="stretch", disabled=not can_hint,
                          key=f"hint_{task.id}"):
                 if testing:
                     ask_hint_testing(task, state, check, opts)   # reruns itself; an error stays visible
                 else:
-                    ask_hint()
+                    ask_hint_ab() if ab_test.enabled() else ask_hint()
                     st.rerun()
-            if check is None:
+            if pending and check is not None and not check.correct:
+                st.caption("Pick the hint that helps you more (above) to get the next one.")
+            elif check is None:
                 st.caption("Check your answer first: the hints are about your checked query.")
             elif not check.correct and used >= MAX_HINTS:
                 st.caption("All hints used. Look at the rows marked 'Not expected' and try again.")
@@ -422,19 +517,6 @@ if testing and any("compare" in h for h in state["hints"]):
                     hint_bubble_testing(f"Hint {i}", own)
                     for k, extra in enumerate(h.get("again", {}).get(model, []), start=1):
                         hint_bubble_testing(f"Hint {i} · again {k}", extra)
-
-# Schema: the cards sit side by side across the full width (on phones they stack) -------------
-with st.container(key="card_schema"):
-    cards = ""
-    for table, columns in table_schema(task.db_id).items():
-        rows = "".join(
-            f'<div style="padding:.12rem .6rem"><span style="{"text-decoration:underline" if c.is_key else ""}">'
-            f'{ui.h(c.name)}</span> <span class="muted" style="font-size:.75rem">'
-            f'{"key" if c.is_key else ""}{" → " + ui.h(c.references) if c.references else ""}</span></div>'
-            for c in columns)
-        cards += (f'<div class="schemacard"><div class="schemahead">{ui.h(table)}</div>'
-                  f'<div style="padding:.3rem 0">{rows}</div></div>')
-    st.html(f'<b>Schema</b><div class="schemagrid">{cards}</div>')
 
 # Sample rows use the full page width, so whole rows fit without sideways scrolling
 with st.expander("Show sample rows"):

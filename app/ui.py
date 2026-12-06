@@ -140,7 +140,13 @@ table.t td, table.t th {white-space:normal; overflow-wrap:break-word; vertical-a
 .block-container {padding-top: 2rem;}
 div[class*="st-key-card"] {padding: .8rem 1rem;}
 h2 {padding-top: .1rem !important; padding-bottom: .3rem !important;}
-.st-key-cols2 {margin-top: -.4rem;}
+.st-key-cols3 {margin-top: -.4rem;}
+/* Practice: the schema under the task is narrow, so its cards are small, two side by side */
+.st-key-card_schema .schemagrid {grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: .35rem; margin-top: .35rem;}
+.st-key-card_schema .schemacard {font-size: .68rem; line-height: 1.3;}
+.st-key-card_schema .schemahead {padding: .15rem .4rem;}
+.schemacol {padding: 0 .4rem; overflow-wrap: anywhere;}
+.schemacol .ref {color: #0028a5; font-size: 1em;}
 
 /* Tablet: the 3-column Practice and Theory layouts become 2 rows (side panel moves below) */
 @media (max-width: 1100px) {
@@ -252,6 +258,17 @@ def empty(text):
 def _student_client(names: tuple):
     from sitt.llm import FallbackClient
     return FallbackClient(list(names))
+
+
+@st.cache_resource(show_spinner=False)
+def _ab_client(names: tuple, strategy: str):
+    from sitt.llm import FallbackClient
+    return FallbackClient(list(names))
+
+
+def ab_clients(strategies) -> dict:
+    """A/B test (sitt.ab_test): one client per strategy, since both hints are asked at the same time."""
+    return {name: _ab_client(tuple(MODELS), name) for name in strategies}
 
 
 def llm_client():

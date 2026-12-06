@@ -195,6 +195,47 @@ Put them in `.env` locally and in the app's **Secrets** on Streamlit Cloud. Use 
 - **How it works** (`src/sitt/shared_store.py`, used by `src/sitt/profile_store.py`): when the browser sends its id, the stored profile is loaded and merged with the browser's, and every change is saved back. If the database can't be reached, the app keeps working with the browser's copy.
 - **Not yet:** progress on another device (the phone and the laptop are two players), class codes, and XP checked on the server (a student who knows how could fake points: fine for a test, not for grading).
 
+### A/B test of two hint prompts
+
+In the student app, every **Get a hint** asks two prompts at once: `self_check_ladder` (the app's own strategy) and `s5_few_shot` (prompt S5, the best-scored prompt of the prompt testing). The student sees both hints as **Option A** and **Option B**, in random order so the side doesn't decide, clicks the one that helps more, and may write why. The next hint comes only after the vote. Each prompt continues its own hints (its 2nd hint builds on its own 1st one). If only one prompt gives a usable hint, it's shown as a normal hint without a vote. Testing mode never does this.
+
+- **On by default.** `SITT_AB_TEST=off` turns it off (one hint from `SITT_STRATEGY`, as before). The two prompts are set in `src/sitt/ab_test.py` (`STRATEGIES`).
+- **Votes** go to the table `hint_votes` of the shared database. Without it (or if saving fails), to `output/hint_votes.jsonl`. Create the table and a view that counts the votes once, in Supabase's SQL editor:
+  ```sql
+  create table public.hint_votes (
+    id                bigint generated always as identity primary key,
+    created_at        timestamptz not null default now(),
+    profile_id        text not null,                 -- the browser's random id (as in profiles)
+    nickname          text not null default '',
+    task_id           text not null,
+    hint_number       int  not null,                 -- 1st, 2nd or 3rd hint for this query
+    student_sql       text not null default '',      -- the query the hints are about
+    chosen_option     text not null check (chosen_option in ('A', 'B')),
+    chosen_strategy   text not null,                 -- the prompt the student preferred
+    reason            text not null default '',      -- why (optional)
+    option_a_strategy text not null,
+    option_a_hint     text not null,
+    option_a_model    text not null default '',
+    option_b_strategy text not null,
+    option_b_hint     text not null,
+    option_b_model    text not null default ''
+  );
+  alter table public.hint_votes enable row level security;
+  grant select, insert on public.hint_votes to service_role;
+
+  create view public.hint_vote_counts with (security_invoker = true) as
+  select chosen_strategy                                       as prompt,
+         count(*)                                              as votes,
+         round(100.0 * count(*) / sum(count(*)) over (), 1)    as percent,
+         count(*) filter (where reason <> '')                  as with_reason,
+         count(distinct profile_id)                            as students
+  from public.hint_votes
+  group by chosen_strategy
+  order by votes desc;
+  grant select on public.hint_vote_counts to service_role;
+  ```
+- **Reading the results:** `hint_vote_counts` is the counter (votes and % per prompt). `hint_votes` has one row per vote with both hints, the query and the reason; download it as CSV from the Table Editor for the analysis. Unlike `profiles`, this table stores the student's query and the hints (needed to understand the votes), but no names and nothing from slides.
+
 ## Testing single tasks in the browser
 
 ```bash

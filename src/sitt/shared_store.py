@@ -10,7 +10,11 @@ Without them `enabled()` is False and the app keeps progress only in the browser
 One table, `profiles` (see README, "Shared progress"): id (the browser's random id), nickname,
 on_leaderboard (opt-in, default false), events (the same list the browser keeps, see
 sitt.progress.profile_to_dict), xp_total (total XP, for reading the table) and updated_at.
-Nothing from slides or queries is stored.
+Nothing from slides or queries is stored there.
+
+A second table, `hint_votes`, holds the votes of the A/B test of two hint prompts (see sitt.ab_test
+and the README, "A/B test of two hint prompts"): one row per vote, with both hints, the student's
+query and the optional reason. The view `hint_vote_counts` counts the votes per prompt.
 
 Every call is best effort: a network or database error is logged and the caller gets None / [],
 so the app never fails because the database is unreachable.
@@ -32,6 +36,7 @@ from sitt.tasks import load_tasks
 log = logging.getLogger(__name__)
 
 TABLE = "profiles"
+VOTES_TABLE = "hint_votes"
 TIMEOUT = 15         # seconds per request (a free Supabase project can be slow to answer the first call)
 LEADERBOARD_SIZE = 10
 
@@ -48,8 +53,10 @@ def enabled() -> bool:
     return bool(url and key)
 
 
-def _request(method: str, params: dict | None = None, json=None, prefer: str = "", errors: list | None = None):
-    """One call to the table through Supabase's Data API. Returns the response, or None on any error.
+def _request(method: str, params: dict | None = None, json=None, prefer: str = "", errors: list | None = None,
+             table: str = TABLE):
+    """One call to a table (default: profiles) through Supabase's Data API. Returns the response, or None
+    on any error.
 
     errors: if given, the text of a refused request (status 400 or more) is added to it."""
     url, key = _settings()
@@ -59,7 +66,7 @@ def _request(method: str, params: dict | None = None, json=None, prefer: str = "
     if prefer:
         headers["Prefer"] = prefer
     try:
-        response = requests.request(method, f"{url}/rest/v1/{TABLE}", params=params, json=json,
+        response = requests.request(method, f"{url}/rest/v1/{table}", params=params, json=json,
                                     headers=headers, timeout=TIMEOUT)
     except requests.RequestException as error:
         log.warning("Shared progress: %s failed: %s", method, error)
@@ -156,3 +163,10 @@ def leaderboard(tasks, today: date) -> list[Entry] | None:
             rank = i + 1                      # equal XP = equal rank
         entries.append(Entry(rank, nickname, xp, pid))
     return entries
+
+
+def save_vote(row: dict) -> bool:
+    """Add one A/B test vote to hint_votes (columns: see sitt.ab_test.vote_row). True if it was saved."""
+    if not enabled():
+        return False
+    return _request("POST", json=row, prefer="return=minimal", table=VOTES_TABLE) is not None
