@@ -41,6 +41,11 @@ from sitt.ui.student import STRATEGY, all_tasks, hint_cache, hint_limit, on_solv
 from sitt.ui.testing import testing_choice
 from sitt.units import load_units, tasks_in
 
+# The "Expected result" box on the task card (row count, columns, example rows) is HIDDEN FOR NOW:
+# the task text now names the expected columns (columns_note), and the box gave away too much at the
+# start. The code is kept: set this to True to show the box again.
+SHOW_EXPECTED_RESULT = False
+
 s = st.session_state
 tasks = all_tasks()
 summ = summary()
@@ -121,7 +126,7 @@ with left:
         note = columns_note(task)              # which columns to show, when the text doesn't say it
         st.html(f'<b>Task {ui.h(task.id)}</b>{tag}<p style="margin:.6rem 0;white-space:pre-line">{ui.h(task.text)}</p>'
                 + (f'<p class="small" style="margin:-.2rem 0 .6rem 0">{ui.h(note)}</p>' if note else "")
-                + expected_box(task)
+                + (expected_box(task) if SHOW_EXPECTED_RESULT else "")   # hidden for now, see above
                 + f'<div class="muted" style="font-size:.75rem">{ui.h(meta)}</div>')
         if slides:
             # One button per concept of the task that the student's slides introduce.
