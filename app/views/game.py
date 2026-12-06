@@ -18,7 +18,6 @@ s = summary()
 profile = get_profile()
 
 st.markdown("## Game")
-st.html('<div class="muted">Your progress in the course: streak, XP, badges and the weekly leaderboard.</div>')
 
 freeze = f"{s.freezes_left} freeze day{'s' if s.freezes_left != 1 else ''} left this month"
 stats = [

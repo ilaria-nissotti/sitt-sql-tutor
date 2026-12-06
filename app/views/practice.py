@@ -1,7 +1,8 @@
 """Practice: solve a task, see the result, get hints, see how the query runs.
 
-Layout (design PDF):  task | your query, your result, how your query runs | tutor
-                      schema and sample rows below
+Layout:  task, then the tutor right under it | your query, your result, how your query runs
+         schema and sample rows below
+(Two columns instead of the design's three, so a 13" laptop needs less scrolling.)
 Checking: sitt.checker (no LLM). The editor marks the diagnosed mistakes (①, ②). Hints: sitt.hints
 with SITT_MODEL / SITT_STRATEGY (default self_check_ladder: three levels), with the hint cache and
 the daily hint limit. The logic is shared with scripts/sitt_app.py via sitt.ui.practice, so both
@@ -30,7 +31,7 @@ from sitt.slides import INCIDENTAL_CONCEPTS, format_slides
 from sitt.sql_editor import sql_editor
 from sitt.stepper import step_through
 from sitt.strategies import available_strategies
-from sitt.ui.practice import (HINT_LEVELS, MAX_HINTS, SHORT_NAMES, SHOWN_ROWS, compare_with_expected,
+from sitt.ui.practice import (HINT_LEVELS, MAX_HINTS, SHORT_NAMES, SHOWN_ROWS, columns_note, compare_with_expected,
                               covered_by, editor_marks, expected_box, hint_link, mistake_concepts,
                               query_problems, reset_task, show_slide_button, task_state)
 from sitt.ui.practice import _run as run_statement   # Run query: SELECT, or DML on a throw-away copy
@@ -75,6 +76,15 @@ def go_to(i):
     s["practice_task"] = ids[i]
 
 
+next_unit = next((u for u in units if u.id > unit.id), None)
+
+
+def go_to_next_unit():
+    """Open the next unit at its first unsolved task."""
+    s["practice_unit"] = next_unit.id
+    s.pop("practice_task", None)
+
+
 # Header -----------------------------------------------------------------------------------
 head_l, head_r = st.columns([3, 1.3], vertical_alignment="bottom")
 with head_l:
@@ -92,18 +102,25 @@ with head_r:
     with st.container(horizontal=True, horizontal_alignment="right", gap="small"):
         st.button("← Previous", on_click=go_to, args=(pos - 1,), disabled=pos == 0, width="content")
         st.button("Next →", on_click=go_to, args=(pos + 1,), disabled=pos == len(ids) - 1, width="content")
+        if next_unit is not None:
+            st.button("Next unit →", on_click=go_to_next_unit, width="content",
+                      type="primary" if pos == len(ids) - 1 else "secondary",
+                      help=f"Unit {next_unit.id} · {next_unit.name}")
         if st.button("Theory", width="content", help="Explanations and slides for this unit"):
             ui.open_theory(unit.id)
 
-# Top row: task | your query and result | tutor ------------------------------------------------
-with st.container(key="cols3"):
-    left, mid, right = st.columns([1.05, 2.15, 1.15], gap="medium")
+# Two columns: task and tutor | your query and result ---------------------------------------
+with st.container(key="cols2"):
+    left, mid = st.columns([1.3, 2], gap="medium")
+right = left                                  # the tutor is drawn in the left column, under the task
 
 with left:
     with st.container(key="card_task"):
         tag = ' <span class="tag done">Solved</span>' if task.id in solved else ""
         meta = " · ".join(x for x in (task.topic, f"Difficulty {task.difficulty}/10" if task.difficulty else "") if x)
+        note = columns_note(task)              # which columns to show, when the text doesn't say it
         st.html(f'<b>Task {ui.h(task.id)}</b>{tag}<p style="margin:.6rem 0;white-space:pre-line">{ui.h(task.text)}</p>'
+                + (f'<p class="small" style="margin:-.2rem 0 .6rem 0">{ui.h(note)}</p>' if note else "")
                 + expected_box(task)
                 + f'<div class="muted" style="font-size:.75rem">{ui.h(meta)}</div>')
         if slides:
@@ -197,8 +214,7 @@ with mid:
     ok = (check and check.status != "error") or (run and "columns" in run)
     if is_select and ok and shown_sql.strip():
         result = step_through(shown_sql, task.db_id, task.setup_sql)
-        with st.container(key="card_runs"):
-            st.html("<b>How your query runs</b>")
+        with st.container(key="card_runs"), st.expander("How your query runs (step by step)"):
             if result["error"]:
                 st.caption(result["error"])
             else:

@@ -78,8 +78,6 @@ with topics_col:
         for u in units:
             st.button(f"{u.id} · {u.name}", key=f"topic_{u.id}", width="stretch", on_click=pick, args=(u.id,),
                       type="primary" if u.id == selected.id else "tertiary")
-        st.html('<div class="muted" style="font-size:.75rem;margin-top:.4rem">SQL topics for now. Other parts '
-                'of the course (ER model, relational algebra) come later.</div>')
 
 with main_col:
     with st.container(key="card_concepts"):

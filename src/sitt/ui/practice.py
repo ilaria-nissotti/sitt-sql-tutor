@@ -164,6 +164,36 @@ def expected_box(task: Task) -> str:
             f'<div class="sitt-muted">Your column names may differ; their order doesn&#39;t matter.</div></div>')
 
 
+def columns_note(task: Task) -> str:
+    """A sentence naming the columns the result must have, for tasks whose text doesn't say which.
+
+    E.g. "Show the columns first_name, last_name, job_title and salary_chf." The columns come from
+    the reference solution's result. Nothing is added when the text already names every column
+    (also written with spaces: "company name" for company_name), or for INSERT/UPDATE/DELETE tasks.
+    Computed columns without a plain name are described as "a computed value" so the formula isn't
+    given away.
+    """
+    if task.kind != "select":
+        return ""
+    try:
+        columns, _ = run_query(task.db_id, task.gold_sql, setup_sql=task.setup_sql)
+    except QueryError:
+        return ""
+    text = task.text.lower()
+    named = [c for c in columns if re.fullmatch(r"\w+", c)]
+    computed = len(columns) - len(named)
+
+    def mentioned(column: str) -> bool:
+        return any(re.search(rf"\b{re.escape(form)}\b", text)
+                   for form in {column.lower(), column.lower().replace("_", " ")})
+
+    if not computed and all(mentioned(c) for c in named):
+        return ""
+    parts = named + (["a computed value"] if computed == 1 else [f"{computed} computed values"] if computed else [])
+    listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return f"Show the column{'s' if len(columns) != 1 else ''} {listed}."
+
+
 def schema_html(db_id: str) -> str:
     """The schema as small cards: keys underlined, foreign keys with an arrow."""
     parts = []

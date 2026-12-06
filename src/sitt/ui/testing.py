@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import streamlit as st
 
-from sitt.llm import load_model_configs
+from sitt.llm import load_model_configs, model_names
 from sitt.strategies import available_strategies
 from sitt.strategies._custom import RULES, custom_strategy
 from sitt.ui.practice import PracticeOptions, settings_label
@@ -24,7 +24,7 @@ from sitt.ui.practice import PracticeOptions, settings_label
 # Preselected in the sidebar (they can still be changed there). Override without editing the code
 # with the environment variables SITT_MODEL / SITT_STRATEGY, e.g. for the deployed app.
 # The evaluation scripts keep the default model from config/models.toml.
-DEFAULT_MODEL = os.environ.get("SITT_MODEL", "ollama-llama")
+DEFAULT_MODEL = (model_names(os.environ.get("SITT_MODEL", "")) or ["ollama-llama"])[0]   # the first, if several
 DEFAULT_STRATEGY = os.environ.get("SITT_STRATEGY", "self_check_ladder")
 # Preselected under "Compare models": fast Groq models (OpenAI and Claude take 2-3 s per hint).
 COMPARE_MODELS = ("groq-gpt-oss", "groq-gpt-oss-20b", "groq-qwen")

@@ -8,7 +8,7 @@ from html import escape
 
 import streamlit as st
 
-from sitt.ui.student import MODEL, summary
+from sitt.ui.student import MODELS, summary
 from sitt.ui.testing import testing_choice
 
 UZH_BLUE = "#0028a5"   # UZH corporate blue: logo, buttons, highlights
@@ -125,6 +125,23 @@ table.t td, table.t th {white-space:normal; overflow-wrap:break-word; vertical-a
 .badgegrid {display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:.6rem; margin-top:.7rem;}
 .stepgrid {display:grid; grid-template-columns:repeat(auto-fit, minmax(110px, 1fr)); gap:.5rem; margin:.6rem 0;}
 
+/* Feedback round 1 -------------------------------------------------------------------------- */
+/* Bigger Practice / Theory / Game links: easier to hit, also on a touch screen */
+.st-key-topbar [data-testid="stPageLink"] a {padding: .5rem 1.15rem; min-height: 42px; display: flex; align-items: center;}
+.st-key-topbar [data-testid="stPageLink"] p {font-size: 1rem;}
+.st-key-topbar [data-testid="stPageLink"] a:hover {background: #eef1fa;}
+/* Home, learning path: the "Practise" button in a light blue */
+[class*="st-key-open_"] button {background: #e6eaf6; color: #0028a5; border: none; font-weight: 600;}
+[class*="st-key-open_"] button:hover {background: #d4dcf3; color: #0028a5;}
+/* Theory, topics: left-aligned */
+[class*="st-key-topic_"] button {justify-content: flex-start; text-align: left;}
+[class*="st-key-topic_"] button > div, [class*="st-key-topic_"] button p {justify-content: flex-start; text-align: left;}
+/* Less scrolling on small laptops: tighter page top, cards and headings */
+.block-container {padding-top: 2rem;}
+div[class*="st-key-card"] {padding: .8rem 1rem;}
+h2 {padding-top: .1rem !important; padding-bottom: .3rem !important;}
+.st-key-cols2 {margin-top: -.4rem;}
+
 /* Tablet: the 3-column Practice and Theory layouts become 2 rows (side panel moves below) */
 @media (max-width: 1100px) {
   .st-key-cols3 > div > [data-testid="stHorizontalBlock"],
@@ -231,15 +248,22 @@ def empty(text):
     st.html(f'<div class="small muted" style="padding:.6rem 0">{h(text)}</div>')
 
 
+@st.cache_resource(show_spinner=False)
+def _student_client(names: tuple):
+    from sitt.llm import FallbackClient
+    return FallbackClient(list(names))
+
+
 def llm_client():
-    """The model that writes hints and chat answers (SITT_MODEL, see sitt.ui.student).
+    """The model(s) that write hints and chat answers (SITT_MODEL, see sitt.ui.student): with several
+    models listed, the next one answers when one fails (sitt.llm.FallbackClient).
     In testing mode: the model and model settings chosen in the sidebar (the first one when comparing).
     Raises sitt.llm.LLMError, e.g. when an API key is missing."""
     from sitt.ui.practice import get_client
     choice = testing_choice()
     if choice:
         return get_client(choice.model_name, choice.model_settings)
-    return get_client(MODEL)
+    return _student_client(tuple(MODELS))
 
 
 def open_practice(unit_id, task_id=None):

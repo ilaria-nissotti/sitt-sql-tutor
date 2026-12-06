@@ -188,3 +188,58 @@ class LLMClient:
                     continue
                 raise LLMError(f"{self.name}: {error}") from error
         raise LLMError(f"{self.name}: no response")  # not reached
+
+
+class FallbackClient:
+    """Several models in order: if one fails (daily limit, outage, missing key), the next one answers.
+
+        client = FallbackClient(["groq-gpt-oss", "groq-gpt-oss-20b", "groq-qwen"])
+        client.complete(messages)      # same interface as LLMClient
+        client.name                    # the model that gave the last answer
+
+    Used by the student app when SITT_MODEL lists several models, separated by commas. A short rate
+    limit makes the earlier models move on at once (one try each) instead of waiting; only the last
+    model retries. Raises LLMError only when every model failed.
+    """
+
+    def __init__(self, names: list[str], max_retries: int = 3):
+        if not names:
+            raise LLMError("No model given.")
+        self.names = list(names)
+        self.max_retries = max_retries
+        self._clients: dict[str, LLMClient] = {}
+        self._current = self.names[0]
+        self.last_usage = TokenUsage()
+
+    def _client(self, name: str) -> LLMClient:
+        if name not in self._clients:
+            last = name == self.names[-1]
+            self._clients[name] = LLMClient(get_model_config(name), max_retries=self.max_retries if last else 1)
+        return self._clients[name]
+
+    @property
+    def name(self) -> str:
+        return self._current
+
+    @property
+    def config(self) -> ModelConfig:
+        return get_model_config(self._current)
+
+    def complete(self, messages: list[Message]) -> str:
+        errors = []
+        for name in self.names:
+            try:
+                client = self._client(name)       # may raise: e.g. blocked model or missing API key
+                reply = client.complete(messages)
+            except LLMError as error:
+                errors.append(str(error))
+                continue
+            self._current, self.last_usage = name, client.last_usage
+            return reply
+        self.last_usage = TokenUsage()
+        raise LLMError("No model could answer. " + " | ".join(errors))
+
+
+def model_names(setting: str) -> list[str]:
+    """The models of a setting like SITT_MODEL: one name, or several separated by commas."""
+    return [name.strip() for name in str(setting or "").split(",") if name.strip()]

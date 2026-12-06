@@ -15,6 +15,7 @@ from pathlib import Path
 import streamlit as st
 
 from sitt import shared_store
+from sitt.llm import model_names
 from sitt.paths import DATA_DIR
 from sitt.profile_store import get_profile, set_profile
 from sitt.progress import Summary, record_check, record_solve, summarize
@@ -41,7 +42,12 @@ _use_streamlit_secrets()
 
 # Hints in the student app: no model/strategy picker (that is the testing page). For the deployed
 # app set SITT_MODEL to a cloud model (ollama only runs on your own laptop).
-MODEL =os.environ.get("SITT_MODEL", "ollama-llama")
+# SITT_MODEL may list several models, separated by commas, e.g.
+#   SITT_MODEL=groq-gpt-oss,groq-gpt-oss-20b,groq-qwen
+# The design app (app/main.py) then asks them in this order: when one fails (e.g. its daily limit
+# is used up), the next one answers (sitt.llm.FallbackClient). MODEL is the first one.
+MODELS = model_names(os.environ.get("SITT_MODEL", "")) or ["ollama-llama"]
+MODEL = MODELS[0]
 STRATEGY = os.environ.get("SITT_STRATEGY", "self_check_ladder")
 
 PAGES_DIR = Path(__file__).resolve().parents[3] / "scripts" / "sitt_pages"
