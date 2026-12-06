@@ -163,9 +163,37 @@ The same features as `scripts/sitt_app.py`, drawn in the layout of the design PD
 - **Theory:** concept cards, check-yourself questions and slides as in `sitt_app.py`, plus a theory chat (`sitt.chat`, does not read the slides).
 - Works on phones and tablets (the layout wraps; tables become cards on phones).
 
-All data and rules come from `src/sitt/` (units, progress, hints, slides), so both apps show the same progress: it is the same profile in the browser.
+All data and rules come from `src/sitt/` (units, progress, hints, slides), so both apps show the same progress: it is the same profile in the browser (and in the shared database, see below).
 
 **Testing mode** (sidebar, on by default): the testing page's controls in the design app. The sidebar then has the same **Compare models**, **model**, **prompting strategy** (including "custom (write your own)"), **Model settings** and **Testing tools** (reference solution, prompt of the last hint) as `scripts/app.py`, plus **Jump to task** (any task by id). Practice asks hints exactly as the testing page does: model, strategy and settings in each hint's label, leak warnings, the compared models side by side under the screen with **Ask again**, and no XP, hint cache or daily hint limit. The chats use the chosen model too. The controls are shared in `src/sitt/ui/testing.py`, so both pages always offer the same choices. Set `SITT_TESTING=off` to hide the switch, e.g. for the app the students use.
+
+### Shared progress and the leaderboard (Supabase)
+
+With two settings, progress is also saved in a shared database, so students see each other on the **weekly leaderboard** (Game page; their place on Home). Without them, progress stays only in the browser and the leaderboard shows only you, as before.
+
+```
+SUPABASE_URL=https://<project>.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...
+```
+
+Put them in `.env` locally and in the app's **Secrets** on Streamlit Cloud. Use the **secret** key (Supabase → Project Settings → API Keys), never the publishable one: it stays on the server, browsers never see it.
+
+- **One table**, created once in Supabase's SQL editor:
+  ```sql
+  create table public.profiles (
+    id             uuid primary key,
+    nickname       text not null default '',
+    on_leaderboard boolean not null default false,
+    events         jsonb not null default '[]',
+    updated_at     timestamptz not null default now()
+  );
+  alter table public.profiles enable row level security;
+  grant select, insert, update on public.profiles to service_role;
+  ```
+- **What is stored:** the browser's random id, the nickname, whether the student opted in, and the progress events (task solved, day, hints used). No names, no queries, nothing from slides.
+- **Opt-in:** a student appears on the leaderboard only with a nickname and "Show me on the leaderboard" ticked (off by default). Others see only the nickname and the XP since Monday.
+- **How it works** (`src/sitt/shared_store.py`, used by `src/sitt/profile_store.py`): when the browser sends its id, the stored profile is loaded and merged with the browser's, and every change is saved back. If the database can't be reached, the app keeps working with the browser's copy.
+- **Not yet:** progress on another device (the phone and the laptop are two players), class codes, and XP checked on the server (a student who knows how could fake points: fine for a test, not for grading).
 
 ## Testing single tasks in the browser
 

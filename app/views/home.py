@@ -5,13 +5,31 @@ Everything is computed from the student's progress events (sitt.progress.summari
 import streamlit as st
 
 import ui
+from sitt import shared_store
+from sitt.profile_store import get_profile, on_leaderboard
 from sitt.progress import task_position
-from sitt.ui.student import all_tasks, slide_map, summary
+from sitt.ui.student import all_tasks, leaderboard, slide_map, summary
 from sitt.units import format_range, slide_range
 
 s = summary()
 tasks = all_tasks()
 slides = slide_map()
+
+
+def board_note():
+    """One line about the weekly leaderboard (the full board is on the Game page)."""
+    if not shared_store.enabled():
+        return "Leaderboard: coming with the shared database (opt-in, nicknames only)."
+    entries = leaderboard()
+    if entries is None:
+        return "Leaderboard: can't be loaded right now."
+    if not (on_leaderboard() and get_profile().nickname):
+        return f"Leaderboard: {len(entries)} on it this week. Join it on the Game page (opt-in, nicknames only)."
+    mine = next((e for e in entries if e.profile_id == get_profile().id), None)
+    if mine is None:
+        return "Leaderboard: you appear once you earn XP this week."
+    return f"Leaderboard: you are #{mine.rank} of {len(entries)} this week."
+
 
 hero, week = st.columns([2.6, 1.2], gap="medium")
 with hero:
@@ -48,8 +66,7 @@ with week:
             note = "Solve a task today to start a streak."
         st.html(f'<b>This week</b><div class="week">{days}</div><div class="small muted">{ui.h(note)}</div>'
                 f'<hr style="margin:.6rem 0"><div class="small"><b>{s.xp_week:,} XP</b> this week</div>'
-                f'<div class="small muted" style="margin-top:.3rem">Leaderboard: coming with the shared '
-                f'database (opt-in, nicknames only).</div>')
+                f'<div class="small muted" style="margin-top:.3rem">{ui.h(board_note())}</div>')
 
 st.markdown("### Learning path")
 with st.container(key="card_path"):

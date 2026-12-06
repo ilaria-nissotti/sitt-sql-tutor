@@ -14,6 +14,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from sitt import shared_store
 from sitt.paths import DATA_DIR
 from sitt.profile_store import get_profile, set_profile
 from sitt.progress import Summary, record_check, record_solve, summarize
@@ -72,6 +73,23 @@ def today() -> date:
 
 def summary() -> Summary:
     return summarize(get_profile(), all_tasks(), today())
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def _leaderboard(day: str):
+    return shared_store.leaderboard(all_tasks(), date.fromisoformat(day))
+
+
+def leaderboard():
+    """The weekly leaderboard (sitt.shared_store.Entry list, refreshed at most every 30 s).
+
+    None when there is no shared database or it can't be reached right now."""
+    return _leaderboard(today().isoformat()) if shared_store.enabled() else None
+
+
+def refresh_leaderboard() -> None:
+    """Show changes at once (e.g. after joining the leaderboard), not after 30 s."""
+    _leaderboard.clear()
 
 
 def slide_map():

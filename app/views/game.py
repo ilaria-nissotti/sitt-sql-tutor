@@ -1,14 +1,18 @@
 """Game: streak, XP, level, badges and the weekly leaderboard (design page 4).
 
-All numbers are computed from the student's progress events (sitt.progress)."""
+All numbers are computed from the student's progress events (sitt.progress). The leaderboard needs
+the shared database (sitt.shared_store): students opt in with a nickname; only nickname and XP
+this week are shown. Without the database it shows only the student."""
 
 import streamlit as st
 
 import ui
-from sitt.profile_store import get_profile, set_profile
+from sitt import shared_store
+from sitt.profile_store import get_profile, on_leaderboard, save_now, set_on_leaderboard, set_profile
 from sitt.progress import (FREEZES_PER_MONTH, XP_BY_HINTS, XP_CHECK, XP_DAILY, XP_UNIT_MASTERED,
                            clean_nickname)
-from sitt.ui.student import summary
+from sitt.shared_store import LEADERBOARD_SIZE
+from sitt.ui.student import leaderboard, refresh_leaderboard, summary
 
 s = summary()
 profile = get_profile()
@@ -52,18 +56,55 @@ with left:
                 f'<div class="small muted">No XP for speed or after viewing the solution. '
                 f'{FREEZES_PER_MONTH} freeze day per month keeps your streak.</div>')
 
+def lb_row(rank, name, xp, me=False):
+    return (f'<div class="lb{" me" if me else ""}"><span class="rk">{rank}</span>{ui.h(name)}'
+            f'<span class="xp">{xp:,} XP</span></div>')
+
+
 with right:
     with st.container(key="card_leaderboard"):
-        st.html(f'<b>🏆 Weekly leaderboard</b><div class="muted" style="font-size:.75rem">Opt-in · nicknames only</div>'
-                f'<div class="lb me" style="margin-top:.7rem"><span class="rk">1</span>{ui.h(profile.nickname or "You")}'
-                f'<span class="xp">{s.xp_week:,} XP</span></div>'
-                f'<p class="small muted" style="margin-top:.7rem">Other students appear here with the shared '
-                f'database. Until then your progress is saved only in this browser.</p>')
+        head = '<b>🏆 Weekly leaderboard</b><div class="muted" style="font-size:.75rem">Opt-in · nicknames only</div>'
+        if not shared_store.enabled():
+            # No shared database (e.g. running locally without Supabase settings): only you.
+            st.html(head + f'<div style="margin-top:.7rem">{lb_row(1, profile.nickname or "You", s.xp_week, me=True)}</div>'
+                    '<p class="small muted" style="margin-top:.7rem">Other students appear here with the shared '
+                    'database. Until then your progress is saved only in this browser.</p>')
+        else:
+            entries = leaderboard()
+            joined = on_leaderboard() and bool(profile.nickname)
+            if entries is None:
+                body = '<p class="small muted">The leaderboard can\'t be loaded right now. Try again in a moment.</p>'
+            elif not entries:
+                body = '<p class="small muted">No one has earned XP this week yet. Solve a task to be first!</p>'
+            else:
+                top = entries[:LEADERBOARD_SIZE]
+                rows = [lb_row(e.rank, e.nickname, e.xp_week, me=e.profile_id == profile.id) for e in top]
+                mine = next((e for e in entries if e.profile_id == profile.id), None)
+                if mine is not None and mine not in top:      # always show your own place
+                    rows.append('<div class="small muted" style="text-align:center">…</div>')
+                    rows.append(lb_row(mine.rank, mine.nickname, mine.xp_week, me=True))
+                body = "".join(rows) + f'<p class="small muted" style="margin-top:.5rem">{len(entries)} on the ' \
+                                       f'leaderboard this week · XP since Monday</p>'
+            if not joined:
+                body += ('<p class="small muted" style="margin-top:.5rem">You are not on the leaderboard. Pick a '
+                         'nickname and tick “Show me on the leaderboard” to join.</p>')
+            elif entries is not None and not any(e.profile_id == profile.id for e in entries):
+                body += '<p class="small muted" style="margin-top:.5rem">You appear here once you earn XP this week.</p>'
+            st.html(head + f'<div style="margin-top:.7rem">{body}</div>')
+
         with st.form("nickname", border=False):
             nick = st.text_input("Your nickname", value=profile.nickname, max_chars=24, placeholder="e.g. tuple_tina")
-            if st.form_submit_button("Save nickname"):
+            show = (st.checkbox("Show me on the leaderboard", value=on_leaderboard(),
+                                help="Other students then see your nickname and your XP this week. Nothing else.")
+                    if shared_store.enabled() else False)
+            if st.form_submit_button("Save"):
                 set_profile(type(profile)(profile.id, clean_nickname(nick), profile.events))
+                set_on_leaderboard(show and bool(clean_nickname(nick)))
+                save_now()                 # so the leaderboard below shows the change at once
+                refresh_leaderboard()
                 st.rerun()
+            if shared_store.enabled() and show and not clean_nickname(nick):
+                st.caption("Choose a nickname to appear on the leaderboard.")
 
 with st.expander("Your XP history"):
     if not s.ledger:
