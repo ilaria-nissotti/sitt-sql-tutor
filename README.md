@@ -165,6 +165,8 @@ The same features as `scripts/sitt_app.py`, drawn in the layout of the design PD
 
 All data and rules come from `src/sitt/` (units, progress, hints, slides), so both apps show the same progress: it is the same profile in the browser.
 
+**Testing mode** (sidebar, on by default): the testing page's controls in the design app. The sidebar then has the same **Compare models**, **model**, **prompting strategy** (including "custom (write your own)"), **Model settings** and **Testing tools** (reference solution, prompt of the last hint) as `scripts/app.py`, plus **Jump to task** (any task by id). Practice asks hints exactly as the testing page does: model, strategy and settings in each hint's label, leak warnings, the compared models side by side under the screen with **Ask again**, and no XP, hint cache or daily hint limit. The chats use the chosen model too. The controls are shared in `src/sitt/ui/testing.py`, so both pages always offer the same choices. Set `SITT_TESTING=off` to hide the switch, e.g. for the app the students use.
+
 ## Testing single tasks in the browser
 
 ```bash

@@ -9,6 +9,7 @@ from html import escape
 import streamlit as st
 
 from sitt.ui.student import MODEL, summary
+from sitt.ui.testing import testing_choice
 
 UZH_BLUE = "#0028a5"   # UZH corporate blue: logo, buttons, highlights
 
@@ -183,7 +184,8 @@ def top_bar():
                 st.page_link(path, label=label, width="content")
         with st.container(key="toppills", width="content"):
             s = summary()
-            st.html(f'<div class="pills"><span class="pill fire">🔥 {s.streak}'
+            testing = '<span class="pill">Testing mode</span>' if testing_choice() else ""
+            st.html(f'<div class="pills">{testing}<span class="pill fire">🔥 {s.streak}'
                     f'<span class="long">-day streak</span></span>'
                     f'<span class="pill">{s.xp_total:,} XP</span></div>')
 
@@ -231,8 +233,12 @@ def empty(text):
 
 def llm_client():
     """The model that writes hints and chat answers (SITT_MODEL, see sitt.ui.student).
+    In testing mode: the model and model settings chosen in the sidebar (the first one when comparing).
     Raises sitt.llm.LLMError, e.g. when an API key is missing."""
     from sitt.ui.practice import get_client
+    choice = testing_choice()
+    if choice:
+        return get_client(choice.model_name, choice.model_settings)
     return get_client(MODEL)
 
 

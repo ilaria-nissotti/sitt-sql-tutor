@@ -6,6 +6,12 @@ Checking: sitt.checker (no LLM). The editor marks the diagnosed mistakes (①, �
 with SITT_MODEL / SITT_STRATEGY (default self_check_ladder: three levels), with the hint cache and
 the daily hint limit. The logic is shared with scripts/sitt_app.py via sitt.ui.practice, so both
 apps behave the same; this file only draws it in the design.
+
+Testing mode (sidebar of app/main.py, see sitt.ui.testing): hints come from the model and strategy
+chosen there, exactly as on the testing page scripts/app.py (sitt.ui.practice with testing=True):
+model, strategy and settings in each hint's label, leak warnings instead of held-back hints, several
+models side by side with "Ask again", the reference solution and the prompt on request. No XP, no
+hint cache and no daily hint limit, as on the testing page.
 """
 
 from datetime import date
@@ -28,7 +34,10 @@ from sitt.ui.practice import (HINT_LEVELS, MAX_HINTS, SHORT_NAMES, SHOWN_ROWS, c
                               covered_by, editor_marks, expected_box, hint_link, mistake_concepts,
                               query_problems, reset_task, show_slide_button, task_state)
 from sitt.ui.practice import _run as run_statement   # Run query: SELECT, or DML on a throw-away copy
+from sitt.ui.practice import _ask_again as ask_again_testing          # testing: last hint once more per model
+from sitt.ui.practice import _ask_for_hint as ask_hint_testing        # testing: one model or several at once
 from sitt.ui.student import STRATEGY, all_tasks, hint_cache, hint_limit, on_solved, slide_map, summary
+from sitt.ui.testing import testing_choice
 from sitt.units import load_units, tasks_in
 
 s = st.session_state
@@ -56,6 +65,10 @@ state = task_state(task)                      # sql, run, check, checked_sql, hi
 state.setdefault("chat", [])                  # "Ask about this task" messages (only in this app)
 unit_progress = next(u for u in summ.units if u.unit.id == unit.id)
 is_select = task.kind == "select"
+testing = testing_choice()                    # None = the student app as students see it
+opts = testing.practice_options(slides) if testing else None
+if testing and testing.show_solution:
+    state["solution_seen"] = True
 
 
 def go_to(i):
@@ -103,6 +116,10 @@ with left:
                 lecture = slides.task_lecture(task)
                 for c, p in sorted(places, key=lambda cp: (cp[1][0] != lecture, cp[1])):
                     show_slide_button(p, key=f"task_slide_{task.id}_{c}", label=SHORT_NAMES.get(c, c.title()))
+    if testing and testing.show_solution:
+        with st.container(key="card_solution"):
+            st.html('<b>Reference solution</b> <span class="muted small">(testing only)</span>')
+            st.code(task.gold_sql, language="sql")
 
 with mid:
     with st.container(key="editor"):
@@ -124,7 +141,7 @@ with mid:
         state["run"] = None
         state["check"] = check_query(task, sql)
         state["checked_sql"] = sql
-        if state["check"].correct and "gains" not in state:
+        if state["check"].correct and "gains" not in state and not testing:   # testing: no XP
             state["gains"] = on_solved(task, len(state["hints"]), bool(state.get("solution_seen")))
         st.rerun()   # draw the editor again, now with the marks
 
@@ -245,9 +262,34 @@ def ask_question():
         state["chat"].append(("error", str(error)))
 
 
-def bubble(css, text, label=""):
+def bubble(css, text, label="", note=""):
     head = f'<div class="eyebrow">{ui.h(label)}</div>' if label else ""
-    st.html(f'<div class="bubble {css}">{head}<div style="white-space:pre-line">{ui.h(text)}</div></div>')
+    warn = f'<div class="small" style="color:#9a4a07;font-weight:600;margin-top:.4rem">{ui.h(note)}</div>' if note else ""
+    st.html(f'<div class="bubble {css}">{head}<div style="white-space:pre-line">{ui.h(text)}</div>{warn}</div>')
+
+
+def testing_label(i, hint):
+    """Testing: 'Hint 2 · groq-qwen · self_check · temp 0.7 · from cache', as on the testing page."""
+    extras = "".join(f" · {x}" for x in (hint.get("settings"), "from cache" if hint.get("cached") else "") if x)
+    return f"Hint {i} · {hint['model']} · {hint['strategy']}{extras}"
+
+
+def hint_bubble_testing(title, entry):
+    """Testing: one model's hint in the comparison, with time, tokens, settings and a leak warning."""
+    if entry.get("error"):
+        bubble("bot", entry["error"], title, note="No hint from this model")
+        return
+    facts = [f"{entry['seconds']:.1f} s", f"{entry['tokens']} tokens", entry.get("settings", ""),
+             "from cache" if entry.get("cached") else ""]
+    bubble("hint", entry["text"], " · ".join([title] + [f for f in facts if f]),
+           f"⚠ Possible leak: {entry['leak_reason']}" if entry["leak"] else "")
+    if testing.show_prompt:
+        with st.expander(f"Prompt and reply ({title.lower()})"):
+            for m in entry["prompt"]:
+                st.caption(m["role"].upper())
+                st.text(m["content"])
+            st.caption("FULL LLM REPLY")
+            st.text(entry["reply"])
 
 
 with right:
@@ -269,7 +311,17 @@ with right:
 
         linked = []
         for i, hint in enumerate(state["hints"], start=1):
-            bubble("hint", hint["text"], f"Hint {i} · {HINT_LEVELS[i - 1]}" if i <= len(HINT_LEVELS) else f"Hint {i}")
+            if testing and "compare" in hint:          # a round of several models: shown side by side below
+                answered = sum(1 for r in hint["compare"].values() if not r.get("error"))
+                bubble("hint", "The hints of each model are shown side by side below.",
+                       f"Hint {i} · {answered} of {len(hint['compare'])} models")
+                linked.append("")
+                continue
+            if testing:
+                bubble("hint", hint["text"], testing_label(i, hint),
+                       f"⚠ Possible leak: {hint['leak_reason']}" if hint.get("leak") else "")
+            else:
+                bubble("hint", hint["text"], f"Hint {i} · {HINT_LEVELS[i - 1]}" if i <= len(HINT_LEVELS) else f"Hint {i}")
             linked.append(hint_link(slides, {**hint, "n": i}, task, linked))   # slide or concept card
         for kind, msg in state["chat"]:
             if kind == "me":
@@ -279,7 +331,8 @@ with right:
 
         with st.container(key="card_ladder"):
             done = check is not None and check.correct
-            xp_now = "Solved" if done else f"Solve now: +{solve_xp(used, bool(state.get('solution_seen')))} XP"
+            xp_now = ("Testing mode: no XP" if testing else "Solved" if done
+                      else f"Solve now: +{solve_xp(used, bool(state.get('solution_seen')))} XP")
             st.html(f'<div style="display:flex;justify-content:space-between;gap:.4rem" class="small">'
                     f'<b>Hints used: {used} of {MAX_HINTS}</b>'
                     f'<span style="color:#9a4a07;font-weight:600">{xp_now}</span></div>'
@@ -287,13 +340,22 @@ with right:
                         f'<span class="{"used" if i < used else "open"}">{"●" if i < used else "○"} {i + 1} · '
                         f'{name}{" (used)" if i < used else ""}</span>' for i, name in enumerate(HINT_LEVELS))
                     + "</div>")
-            left_today = hint_limit().left(profile.id, date.today())
-            st.html(f'<div class="small muted">Hints left today: {left_today} of {hint_limit().per_day}</div>')
+            if testing:                               # as on the testing page: no daily hint limit
+                left_today = MAX_HINTS
+                who = (f"{len(testing.compare_models)} models at once" if testing.compare_models
+                       else testing.model_name)
+                st.html(f'<div class="small muted">Asks {ui.h(who)} · {ui.h(testing.strategy.name)}</div>')
+            else:
+                left_today = hint_limit().left(profile.id, date.today())
+                st.html(f'<div class="small muted">Hints left today: {left_today} of {hint_limit().per_day}</div>')
             can_hint = check is not None and not check.correct and used < MAX_HINTS and left_today > 0
             if st.button("Get a hint" if not used else "Next hint", width="stretch", disabled=not can_hint,
                          key=f"hint_{task.id}"):
-                ask_hint()
-                st.rerun()
+                if testing:
+                    ask_hint_testing(task, state, check, opts)   # reruns itself; an error stays visible
+                else:
+                    ask_hint()
+                    st.rerun()
             if check is None:
                 st.caption("Check your answer first: the hints are about your checked query.")
             elif not check.correct and used >= MAX_HINTS:
@@ -305,6 +367,41 @@ with right:
         with st.form(key=f"ask_form_{task.id}", clear_on_submit=True, border=False):
             st.text_input("Ask about this task", key=f"ask_{task.id}", placeholder="Why do I get too many rows?")
             st.form_submit_button("Send", type="primary", on_click=ask_question)
+
+    if testing and testing.show_prompt and state["hints"]:
+        with st.container(key="card_prompt"):
+            st.html('<b>Prompt of the last hint</b> <span class="muted small">(testing only)</span>')
+            last = state["hints"][-1]
+            for m in last["prompt"]:
+                with st.expander(m["role"].upper()):
+                    st.text(m["content"])
+            with st.expander("Full LLM reply"):
+                st.text(last["reply"])
+
+# Testing: the hints of every compared model side by side, full width, round by round ----------
+if testing and any("compare" in h for h in state["hints"]):
+    models = list(dict.fromkeys(m for h in state["hints"] if "compare" in h for m in h["compare"]))
+    last = state["hints"][-1]
+    with st.container(key="card_compare"):
+        head, again = st.columns([3, 1], vertical_alignment="center")
+        head.html(f'<b>Hints per model</b> <span class="muted small">(testing only)</span>'
+                  f'<div class="muted small">All models were asked at the same time with the strategy '
+                  f'{ui.h(last["strategy"])}. Each model continues its own hints.</div>')
+        if "compare" in last and again.button(
+                f"🔁 Ask hint {len(state['hints'])} again", width="stretch", key=f"again_{task.id}",
+                help="Same query, same earlier hints, current strategy and model settings. Shows how much "
+                     "the hints vary (e.g. with a higher temperature). Doesn't count as a hint used."):
+            ask_again_testing(task, state, opts)
+        for column, model in zip(st.columns(len(models), gap="medium"), models):
+            with column:
+                st.html(f"<b>{ui.h(model)}</b>")
+                for i, h in enumerate(state["hints"], start=1):
+                    own = h.get("compare", {}).get(model)
+                    if own is None:
+                        continue
+                    hint_bubble_testing(f"Hint {i}", own)
+                    for k, extra in enumerate(h.get("again", {}).get(model, []), start=1):
+                        hint_bubble_testing(f"Hint {i} · again {k}", extra)
 
 # Schema: the cards sit side by side across the full width (on phones they stack) -------------
 with st.container(key="card_schema"):
