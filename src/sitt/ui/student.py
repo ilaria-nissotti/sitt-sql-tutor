@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 
@@ -74,7 +74,13 @@ def all_tasks() -> list[Task]:
 
 
 def today() -> date:
-    return date.today()
+    """Today in Swiss time: the streak and "this week" follow the students' days, not the server's
+    clock (Streamlit Cloud runs on UTC, 1-2 hours behind)."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Europe/Zurich")).date()
+    except Exception:            # no time zone data on this computer: its own date
+        return date.today()
 
 
 def summary() -> Summary:

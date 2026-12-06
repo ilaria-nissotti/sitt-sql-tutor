@@ -94,3 +94,48 @@ def test_more_check_questions_for_every_unit():
     assert all(per_unit[u.id] >= 3 for u in load_units())
     for q in questions:
         assert 0 <= q["answer"] < len(q["options"]) and q["explain"]
+
+
+# --- Streak: a task solved again counts as practice (no XP) --------------------------------------
+
+from datetime import date as _date  # noqa: E402
+
+from sitt.progress import Profile, merge, profile_from_dict, profile_to_dict, record_solve, streak, summarize  # noqa: E402
+from sitt.tasks import load_tasks  # noqa: E402
+
+TASKS = list(load_tasks())
+PID = "aaaaaaaa-0000-4000-8000-000000000001"
+
+
+def test_solving_a_task_starts_a_streak_of_one():
+    profile, gains = record_solve(Profile(PID), "B1", 0, _date(2026, 12, 6), TASKS)
+    assert gains and streak(profile.events, _date(2026, 12, 6))[0] == 1
+
+
+def test_solving_an_old_task_again_keeps_the_streak_without_xp():
+    profile, _ = record_solve(Profile(PID), "B1", 0, _date(2026, 12, 3), TASKS)
+    xp_before = summarize(profile, TASKS, _date(2026, 12, 6)).xp_total
+    assert streak(profile.events, _date(2026, 12, 6))[0] == 0          # 3 days ago: streak over
+    profile, gains = record_solve(profile, "B1", 0, _date(2026, 12, 6), TASKS)
+    assert gains == []                                                  # no XP for the same task again
+    assert summarize(profile, TASKS, _date(2026, 12, 6)).xp_total == xp_before
+    assert streak(profile.events, _date(2026, 12, 6))[0] == 1          # but today counts
+    profile, _ = record_solve(profile, "B1", 0, _date(2026, 12, 7), TASKS)
+    assert streak(profile.events, _date(2026, 12, 7))[0] == 2          # tomorrow: 2 days
+
+
+def test_practice_is_recorded_once_per_task_and_day():
+    profile, _ = record_solve(Profile(PID), "B1", 0, _date(2026, 12, 3), TASKS)
+    once, _ = record_solve(profile, "B1", 0, _date(2026, 12, 6), TASKS)
+    twice, _ = record_solve(once, "B1", 0, _date(2026, 12, 6), TASKS)
+    assert len(twice.events) == len(once.events) == 2
+
+
+def test_practice_events_survive_saving_and_merging():
+    profile, _ = record_solve(Profile(PID), "B1", 0, _date(2026, 12, 3), TASKS)
+    for day in (6, 7):
+        profile, _ = record_solve(profile, "B1", 0, _date(2026, 12, day), TASKS)
+    again = profile_from_dict(profile_to_dict(profile))            # browser / database round trip
+    assert again == profile
+    merged = merge(again, profile)                                  # practice on two days: both kept
+    assert sorted(e.day for e in merged.events if e.kind == "practice") == ["2026-12-06", "2026-12-07"]

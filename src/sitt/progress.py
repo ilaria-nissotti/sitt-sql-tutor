@@ -45,7 +45,8 @@ WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 @dataclass(frozen=True)
 class Event:
-    kind: str                  # "solved" (a task) or "check" (a check-yourself question answered right)
+    kind: str                  # "solved" (a task, first time), "check" (a check-yourself question answered
+                               # right) or "practice" (a task solved again: counts for the streak, no XP)
     item: str                  # task id ("P3") or question id ("U4-1")
     day: str                   # "2026-12-03"
     hints: int = 0             # hints used before solving
@@ -125,9 +126,16 @@ def solve_xp(hints: int, solution_seen: bool = False) -> int:
 
 def record_solve(profile: Profile, task_id: str, hints: int, today: date, tasks: Sequence,
                  solution_seen: bool = False) -> tuple[Profile, list[tuple[str, int]]]:
-    """Add a solved task. Returns the new profile and the XP gained by it (empty if solved before)."""
+    """Add a solved task. Returns the new profile and the XP gained by it (empty if solved before).
+
+    A task solved again gives no XP, but it is practice: one "practice" event per task and day keeps
+    the streak going (sitt.progress.streak), so a day of only repeating tasks still counts.
+    """
     if task_id in solved_ids(profile):
-        return profile, []
+        day = today.isoformat()
+        if any(e.item == task_id and e.day == day and e.kind in ("solved", "practice") for e in profile.events):
+            return profile, []
+        return replace(profile, events=profile.events + (Event("practice", task_id, day),)), []
     before = _ledger(profile.events, tasks)
     event = Event("solved", task_id, today.isoformat(), max(0, min(int(hints), 3)), bool(solution_seen))
     new = replace(profile, events=profile.events + (event,))
@@ -187,7 +195,8 @@ def _is_mastered(total: int, solved: int, no_hint: int) -> bool:
 
 
 def _days(events: Sequence[Event]) -> set[date]:
-    return {date.fromisoformat(e.day) for e in events if e.kind == "solved"}
+    """The days the student solved a task (new or again): the days that count for the streak."""
+    return {date.fromisoformat(e.day) for e in events if e.kind in ("solved", "practice")}
 
 
 def streak(events: Sequence[Event], today: date) -> tuple[int, int]:
@@ -382,7 +391,7 @@ def profile_from_dict(raw) -> Profile:
         if not (isinstance(e, list) and len(e) == 5):
             raise ProfileError("invalid event")
         kind, item, day, hints, seen = e
-        if kind not in ("solved", "check") or not (isinstance(item, str) and _ITEM_RE.match(item)):
+        if kind not in ("solved", "check", "practice") or not (isinstance(item, str) and _ITEM_RE.match(item)):
             raise ProfileError("invalid event")
         if not (isinstance(day, str) and _DAY_RE.match(day)):
             raise ProfileError("invalid day")
@@ -400,7 +409,7 @@ def merge(a: Profile, b: Profile) -> Profile:
     """Both profiles' events (a first), without duplicates; a's id, the first non-empty nickname."""
     seen, events = set(), []
     for e in a.events + b.events:
-        key = (e.kind, e.item)
+        key = (e.kind, e.item, e.day) if e.kind == "practice" else (e.kind, e.item)   # practice: once per day
         if key not in seen:
             seen.add(key)
             events.append(e)
