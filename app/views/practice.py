@@ -1,7 +1,7 @@
 """Practice: solve a task, see the result, get hints, see how the query runs.
 
-Layout:  task, then the tutor right under it | schema, your query, your result, how your query runs
-(The schema is a few short lines right above the editor; sample rows open in a small panel.)
+Layout:  task, then the tutor right under it | your query, your result, how your query runs
+         schema and sample rows below
 (Two columns instead of the design's three, so a 13" laptop needs less scrolling.)
 Checking: sitt.checker (no LLM). The editor marks the diagnosed mistakes (①, ②). Hints: sitt.hints
 with SITT_MODEL / SITT_STRATEGY (default self_check_ladder: three levels), with the hint cache and
@@ -142,31 +142,7 @@ with left:
             st.html('<b>Reference solution</b> <span class="muted small">(testing only)</span>')
             st.code(task.gold_sql, language="sql")
 
-def schema_lines(db_id):
-    """The schema as one short line per table: table(col, col, ...). Keys are underlined; a column
-    that refers to another table is blue, with the reference on hover (e.g. "→ customers")."""
-    lines = ""
-    for table, columns in table_schema(db_id).items():
-        cols = ", ".join(
-            f'<span class="{"key " if c.is_key else ""}{"ref" if c.references else ""}"'
-            + (f' title="→ {ui.h(c.references)}"' if c.references else "") + f">{ui.h(c.name)}</span>"
-            for c in columns)
-        lines += f'<div class="schemaline"><b>{ui.h(table)}</b>({cols})</div>'
-    return lines
-
-
 with mid:
-    # Schema right above the editor, always visible: no scrolling to look up a column name.
-    with st.container(key="card_schema"):
-        head, rows_btn = st.columns([3, 1.3], vertical_alignment="center")
-        head.html('<b class="small">Schema</b> <span class="muted" style="font-size:.75rem">'
-                  '<u>key</u> · <span class="ref">refers to another table</span> (hover to see which)</span>')
-        with rows_btn.popover("Show sample rows", width="stretch"):
-            table = st.selectbox("Table", list(table_schema(task.db_id)), key=f"preview_{task.id}")
-            cols, rows = table_preview(task.db_id, table, limit=10)
-            st.html(ui.table(cols, [(r, "", "") for r in rows]))
-        st.html(f'<div class="schemalines">{schema_lines(task.db_id)}</div>')
-
     with st.container(key="editor"):
         st.html('<div class="eyebrow">Your query</div>')
         # After "Check answer" the wrong parts of the checked query are marked (①, ②) in the editor.
@@ -446,6 +422,25 @@ if testing and any("compare" in h for h in state["hints"]):
                     hint_bubble_testing(f"Hint {i}", own)
                     for k, extra in enumerate(h.get("again", {}).get(model, []), start=1):
                         hint_bubble_testing(f"Hint {i} · again {k}", extra)
+
+# Schema: the cards sit side by side across the full width (on phones they stack) -------------
+with st.container(key="card_schema"):
+    cards = ""
+    for table, columns in table_schema(task.db_id).items():
+        rows = "".join(
+            f'<div style="padding:.12rem .6rem"><span style="{"text-decoration:underline" if c.is_key else ""}">'
+            f'{ui.h(c.name)}</span> <span class="muted" style="font-size:.75rem">'
+            f'{"key" if c.is_key else ""}{" → " + ui.h(c.references) if c.references else ""}</span></div>'
+            for c in columns)
+        cards += (f'<div class="schemacard"><div class="schemahead">{ui.h(table)}</div>'
+                  f'<div style="padding:.3rem 0">{rows}</div></div>')
+    st.html(f'<b>Schema</b><div class="schemagrid">{cards}</div>')
+
+# Sample rows use the full page width, so whole rows fit without sideways scrolling
+with st.expander("Show sample rows"):
+    table = st.selectbox("Table", list(table_schema(task.db_id)), key=f"preview_{task.id}")
+    cols, rows = table_preview(task.db_id, table, limit=10)
+    st.html(ui.table(cols, [(r, "", "") for r in rows]))
 
 with st.expander("Start this task again"):
     st.caption("Clears your query and the hints for this task. XP you already earned stays.")

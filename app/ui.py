@@ -141,12 +141,6 @@ table.t td, table.t th {white-space:normal; overflow-wrap:break-word; vertical-a
 div[class*="st-key-card"] {padding: .8rem 1rem;}
 h2 {padding-top: .1rem !important; padding-bottom: .3rem !important;}
 .st-key-cols2 {margin-top: -.4rem;}
-/* Schema above the editor: one short line per table */
-.schemalines {font-family: monospace; font-size: .8rem; line-height: 1.55; margin-top: .3rem;}
-.schemaline {overflow-wrap: anywhere;}
-.schemaline .key {text-decoration: underline;}
-.schemaline .ref, span.ref {color: #0028a5; cursor: help;}
-.st-key-card_schema {padding: .6rem .9rem !important;}
 
 /* Tablet: the 3-column Practice and Theory layouts become 2 rows (side panel moves below) */
 @media (max-width: 1100px) {
