@@ -132,19 +132,22 @@ def test_equal_xp_shares_a_rank(db):
     assert [(e.rank, e.nickname) for e in board] == [(1, "a_same"), (1, "b_same")]
 
 
-def test_profile_from_browser_is_merged_with_the_database(db):
+def test_profile_from_browser_is_merged_with_the_database(db, monkeypatch):
     """When the browser sends its profile, the database copy is loaded and merged, then saved back."""
+    from types import SimpleNamespace
+
     from streamlit.testing.v1 import AppTest
 
-    def app():
-        from types import SimpleNamespace
+    from sitt import profile_store
 
+    # The browser's store sends this profile (its own id, one task solved here).
+    browser = {"v": 1, "id": ID_A, "nickname": "", "events": [solved("P2")]}
+    monkeypatch.setattr(profile_store, "_component", lambda: (lambda **kw: SimpleNamespace(profile=browser)))
+
+    def app():
         import streamlit as st
 
         from sitt import profile_store
-        browser = {"v": 1, "id": "aaaaaaaa-0000-4000-8000-000000000001", "nickname": "",
-                   "events": [["solved", "P2", "2026-12-08", 0, 0]]}
-        profile_store._component = lambda: (lambda **kw: SimpleNamespace(profile=browser))
         profile_store.sync_profile()
         p = profile_store.get_profile()
         st.write(f"{p.nickname}|{sorted(e.item for e in p.events)}|{profile_store.on_leaderboard()}")
