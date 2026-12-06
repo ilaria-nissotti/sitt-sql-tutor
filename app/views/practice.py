@@ -1,0 +1,332 @@
+"""Practice: solve a task, see the result, get hints, see how the query runs.
+
+Layout (design PDF):  task | your query, your result, how your query runs | tutor
+                      schema and sample rows below
+Checking: sitt.checker (no LLM). The editor marks the diagnosed mistakes (①, ②). Hints: sitt.hints
+with SITT_MODEL / SITT_STRATEGY (default self_check_ladder: three levels), with the hint cache and
+the daily hint limit. The logic is shared with scripts/sitt_app.py via sitt.ui.practice, so both
+apps behave the same; this file only draws it in the design.
+"""
+
+from datetime import date
+
+import streamlit as st
+
+import ui
+from sitt.chat import ChatError, answer_task_question
+from sitt.checker import check_query
+from sitt.database import table_preview, table_schema
+from sitt.hints import generate_hint
+from sitt.llm import LLMError
+from sitt.profile_store import get_profile
+from sitt.progress import solve_xp, solved_ids
+from sitt.slides import INCIDENTAL_CONCEPTS, format_slides
+from sitt.sql_editor import sql_editor
+from sitt.stepper import step_through
+from sitt.strategies import available_strategies
+from sitt.ui.practice import (HINT_LEVELS, MAX_HINTS, SHORT_NAMES, SHOWN_ROWS, compare_with_expected,
+                              covered_by, editor_marks, expected_box, hint_link, mistake_concepts,
+                              query_problems, reset_task, show_slide_button, task_state)
+from sitt.ui.practice import _run as run_statement   # Run query: SELECT, or DML on a throw-away copy
+from sitt.ui.student import STRATEGY, all_tasks, hint_cache, hint_limit, on_solved, slide_map, summary
+from sitt.units import load_units, tasks_in
+
+s = st.session_state
+tasks = all_tasks()
+summ = summary()
+profile = get_profile()
+slides = slide_map()
+units = [u for u in load_units() if tasks_in(u.id, tasks)]
+unit_ids = [u.id for u in units]
+
+# Which unit and task: chosen on Home/Theory, else where the student stopped -----------------
+if s.get("practice_unit") not in unit_ids:
+    s["practice_unit"] = summ.continue_unit.id if summ.continue_unit.id in unit_ids else unit_ids[0]
+unit_id = st.selectbox("Unit", unit_ids, key="practice_unit", label_visibility="collapsed",
+                       format_func=lambda i: f"Unit {i} · {next(u.name for u in units if u.id == i)}")
+unit = next(u for u in units if u.id == unit_id)
+unit_tasks = tasks_in(unit.id, tasks)
+ids = [t.id for t in unit_tasks]
+solved = solved_ids(profile)
+if s.get("practice_task") not in ids:
+    s["practice_task"] = next((t.id for t in unit_tasks if t.id not in solved), ids[0])
+pos = ids.index(s["practice_task"])
+task = unit_tasks[pos]
+state = task_state(task)                      # sql, run, check, checked_sql, hints (shared with sitt_app)
+state.setdefault("chat", [])                  # "Ask about this task" messages (only in this app)
+unit_progress = next(u for u in summ.units if u.unit.id == unit.id)
+is_select = task.kind == "select"
+
+
+def go_to(i):
+    s["practice_task"] = ids[i]
+
+
+# Header -----------------------------------------------------------------------------------
+head_l, head_r = st.columns([3, 1.3], vertical_alignment="bottom")
+with head_l:
+    st.html(f'<div class="eyebrow">Unit {unit.id} · {ui.h(unit.name)}</div>')
+    st.markdown(f"## Task {pos + 1} of {len(unit_tasks)}{' ✓' if task.id in solved else ''}")
+    segs = "".join(
+        f'<span style="display:inline-block;width:30px;height:4px;border-radius:2px;margin-right:4px;'
+        f'background:{"#0028a5" if t.id in solved else "#93a5e6" if i == pos else "#d9dde5"}"></span>'
+        for i, t in enumerate(unit_tasks))
+    st.html(f"<div>{segs}</div>")
+with head_r:
+    mastery = ("Unit mastered" if unit_progress.mastered else
+               f"Mastery: {unit_progress.no_hint} of {unit_progress.needed} tasks solved without a hint")
+    st.html(f'<div class="muted" style="text-align:right">{ui.h(mastery)}</div>')
+    with st.container(horizontal=True, horizontal_alignment="right", gap="small"):
+        st.button("← Previous", on_click=go_to, args=(pos - 1,), disabled=pos == 0, width="content")
+        st.button("Next →", on_click=go_to, args=(pos + 1,), disabled=pos == len(ids) - 1, width="content")
+        if st.button("Theory", width="content", help="Explanations and slides for this unit"):
+            ui.open_theory(unit.id)
+
+# Top row: task | your query and result | tutor ------------------------------------------------
+with st.container(key="cols3"):
+    left, mid, right = st.columns([1.05, 2.15, 1.15], gap="medium")
+
+with left:
+    with st.container(key="card_task"):
+        tag = ' <span class="tag done">Solved</span>' if task.id in solved else ""
+        meta = " · ".join(x for x in (task.topic, f"Difficulty {task.difficulty}/10" if task.difficulty else "") if x)
+        st.html(f'<b>Task {ui.h(task.id)}</b>{tag}<p style="margin:.6rem 0;white-space:pre-line">{ui.h(task.text)}</p>'
+                + expected_box(task)
+                + f'<div class="muted" style="font-size:.75rem">{ui.h(meta)}</div>')
+        if slides:
+            # One button per concept of the task that the student's slides introduce.
+            places = [(c, slides.intro(c)) for c in task.concepts if c not in INCIDENTAL_CONCEPTS]
+            places = [(c, p) for c, p in places if p]
+            if places:
+                st.html(f'<div class="small" style="margin-top:.5rem">📖 <b>Based on your slides:</b> '
+                        f'{ui.h(format_slides(sorted({p for _, p in places})))}</div>')
+                lecture = slides.task_lecture(task)
+                for c, p in sorted(places, key=lambda cp: (cp[1][0] != lecture, cp[1])):
+                    show_slide_button(p, key=f"task_slide_{task.id}_{c}", label=SHORT_NAMES.get(c, c.title()))
+
+with mid:
+    with st.container(key="editor"):
+        st.html('<div class="eyebrow">Your query</div>')
+        # After "Check answer" the wrong parts of the checked query are marked (①, ②) in the editor.
+        marks, missing = [], False
+        if state["check"] is not None and not state["check"].correct:
+            marks, missing = editor_marks(task, state["checked_sql"])
+        sql = sql_editor(f"editor_{task.id}_{s.get('editor_resets', 0)}", value=state["sql"], marks=marks,
+                         marked_text=state["checked_sql"], missing=missing)
+        state["sql"] = sql
+        with st.container(horizontal=True, gap="small"):
+            run_clicked = st.button("Run query", width="content", key=f"run_{task.id}")
+            check_clicked = st.button("Check answer", type="primary", width="content", key=f"check_{task.id}")
+
+    if run_clicked:
+        state["check"], state["run"], state["ran_sql"] = None, run_statement(task, sql), sql
+    if check_clicked:
+        state["run"] = None
+        state["check"] = check_query(task, sql)
+        state["checked_sql"] = sql
+        if state["check"].correct and "gains" not in state:
+            state["gains"] = on_solved(task, len(state["hints"]), bool(state.get("solution_seen")))
+        st.rerun()   # draw the editor again, now with the marks
+
+    run, check = state["run"], state["check"]
+    if run:
+        with st.container(key="card_result"):
+            if "error" in run:
+                st.html(f'<b>Your result</b><p class="small" style="color:#b42318;margin-top:.5rem">'
+                        f'{ui.h(run["error"])}</p>')
+            elif "message" in run:
+                st.html(f'<b>Your result</b><p class="small muted" style="margin-top:.5rem">{ui.h(run["message"])}</p>')
+            else:
+                n = len(run["rows"])
+                st.html(f'<div style="display:flex;justify-content:space-between"><b>Your result</b>'
+                        f'<span class="small muted">{n} row{"s" if n != 1 else ""} returned</span></div>'
+                        '<p class="small muted" style="margin:.3rem 0">Use <b>Check answer</b> to compare '
+                        'with the expected result.</p>')
+                show_all = n <= SHOWN_ROWS or st.toggle(f"Show all {n} rows", key=f"all_run_{task.id}")
+                st.html(ui.table(run["columns"], [(r, "", "") for r in run["rows"]],
+                                 max_rows=None if show_all else SHOWN_ROWS))
+    if check:
+        with st.container(key="card_result"):
+            counts = ""
+            if check.got_count is not None and check.expected_count is not None:
+                color = "#0b7a3b" if check.got_count == check.expected_count else "#9a4a07"
+                counts = (f'<span class="small" style="color:{color};font-weight:600">{check.got_count} rows '
+                          f'returned · {check.expected_count} expected</span>')
+            st.html(f'<div style="display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap">'
+                    f'<b>Your result</b>{counts}</div>')
+            (st.success if check.correct else st.error if check.status == "error" else st.warning)(check.message)
+            if check.columns:
+                rows = [(r, "", "") for r in check.rows]
+                status_header, missing_rows = None, 0
+                same_width = check.expected_columns in (None, check.got_columns)
+                if not check.correct and same_width and check.status != "wrong_order":
+                    labels, missing_rows = compare_with_expected(task, check.rows)
+                    rows = [(r, lab, "" if lab == "Expected" else "bad") for r, lab in zip(check.rows, labels)]
+                    rows.sort(key=lambda x: x[1] == "Expected")        # rows that are not expected first
+                    status_header = "Compared with expected"
+                    st.html('<p class="small muted" style="margin:.3rem 0">Rows that are not expected are listed first.</p>')
+                total = check.got_count or len(rows)
+                show_all = total <= SHOWN_ROWS or st.toggle(f"Show all {total} rows", key=f"all_check_{task.id}")
+                st.html(ui.table(check.columns, rows, status_header, None if show_all else SHOWN_ROWS))
+                if missing_rows:
+                    st.html(f'<p class="small muted">{missing_rows} expected row{"s are" if missing_rows != 1 else " is"} '
+                            f'missing from your result.</p>')
+            if check.correct:
+                with st.expander("Compare with the reference solution"):
+                    st.code(task.gold_sql, language="sql")
+
+    # How the query runs: clause by clause, no LLM (sitt.stepper)
+    shown_sql = state["checked_sql"] if check else state.get("ran_sql", "")
+    ok = (check and check.status != "error") or (run and "columns" in run)
+    if is_select and ok and shown_sql.strip():
+        result = step_through(shown_sql, task.db_id, task.setup_sql)
+        with st.container(key="card_runs"):
+            st.html("<b>How your query runs</b>")
+            if result["error"]:
+                st.caption(result["error"])
+            else:
+                steps = result["steps"]
+                wrong_rows = check and not check.correct and check.got_count != check.expected_count
+                focus = next((i for i, x in enumerate(steps) if x["key"] == "WHERE"), None) if wrong_rows else None
+                cards = ""
+                for i, step in enumerate(steps):
+                    clause = step["clause"] if len(step["clause"]) < 34 else step["clause"][:32] + "…"
+                    cards += (f'<div class="step{" on" if i == focus else ""}">'
+                              f'<div class="eyebrow">Step {i + 1} · {step["key"]}</div>'
+                              f'<div class="mono">{ui.h(clause)}</div>'
+                              f'<div class="big">{ui.h(step["headline"])}</div>'
+                              f'<div class="muted small">{ui.h(step["short"])}</div></div>')
+                st.html(f'<div class="stepgrid">{cards}</div>')
+                if st.button("Step through your query →"):
+                    s.step_query, s.step_db, s.step_setup, s.step_index = shown_sql, task.db_id, task.setup_sql, 0
+                    st.switch_page("views/steps.py")
+
+
+# Right: tutor ---------------------------------------------------------------------------------
+def ask_hint():
+    """One more hint for the last checked query (same as sitt.ui.practice, plus: a hint that the
+    leak check flags is held back instead of shown)."""
+    try:
+        client = ui.llm_client()
+    except LLMError as error:
+        state["chat"].append(("error", f"Hints are not available: {error}"))
+        return
+    strategies = available_strategies()
+    strategy = strategies.get(STRATEGY) or next(iter(strategies.values()))
+    with st.spinner("Thinking about a hint …"):
+        result = generate_hint(task, state["checked_sql"], check, strategy, client,
+                               tuple(h["text"] for h in state["hints"]),
+                               tuple(covered_by(h) for h in state["hints"]), cache=hint_cache())
+    if result.error or not result.hint:
+        state["chat"].append(("error", f"No hint this time: {result.error or 'empty answer'}. Please try again."))
+        return
+    if result.leak_suspected:
+        state["chat"].append(("error", "The tutor's hint gave too much away, so it was held back. Please try again."))
+        return
+    hint_limit().record(profile.id, date.today())
+    state["hints"].append({
+        "text": result.hint, "model": result.model, "strategy": result.strategy,
+        "leak": False, "leak_reason": "", "prompt": result.messages, "reply": result.raw_reply,
+        "mistakes": mistake_concepts(task, state["checked_sql"]),
+        "problems": query_problems(task, state["checked_sql"]),
+        "sql": state["checked_sql"], "cached": result.cached,
+    })
+
+
+def ask_question():
+    question = s.get(f"ask_{task.id}", "").strip()
+    if not question:
+        return
+    state["chat"].append(("me", question))
+    try:
+        reply = answer_task_question(question, task, state["sql"], state["check"], ui.llm_client())
+        state["chat"].append(("bot", reply))
+    except (ChatError, LLMError) as error:
+        state["chat"].append(("error", str(error)))
+
+
+def bubble(css, text, label=""):
+    head = f'<div class="eyebrow">{ui.h(label)}</div>' if label else ""
+    st.html(f'<div class="bubble {css}">{head}<div style="white-space:pre-line">{ui.h(text)}</div></div>')
+
+
+with right:
+    with st.container(key="card_tutor"):
+        st.html('<b>Tutor</b><div class="muted small">Gives hints, never the full solution</div>')
+        used = len(state["hints"])
+        if check is None:
+            bubble("bot", "Write your query and press Check answer. If it's not right yet, I can give you hints.")
+        elif check.correct:
+            bubble("bot", "Well done, that's correct!"
+                   + (" And without any hints." if used == 0 else f" You used {used} hint{'s' if used != 1 else ''}."))
+            gains = state.get("gains") or []
+            if sum(xp for _, xp in gains):
+                bubble("xp", "\n".join(f"+{xp} XP · {reason}" for reason, xp in gains if xp), "XP earned")
+            elif "gains" in state:
+                bubble("bot", "You solved this task before, so there is no new XP for it.")
+        else:
+            bubble("bot", check.message, "Automatic check")
+
+        linked = []
+        for i, hint in enumerate(state["hints"], start=1):
+            bubble("hint", hint["text"], f"Hint {i} · {HINT_LEVELS[i - 1]}" if i <= len(HINT_LEVELS) else f"Hint {i}")
+            linked.append(hint_link(slides, {**hint, "n": i}, task, linked))   # slide or concept card
+        for kind, msg in state["chat"]:
+            if kind == "me":
+                st.html(f'<div style="display:flex;justify-content:flex-end"><div class="bubble me">{ui.h(msg)}</div></div>')
+            else:
+                st.html(f'<div class="bubble bot"{" style=color:#b42318" if kind == "error" else ""}>{ui.h(msg)}</div>')
+
+        with st.container(key="card_ladder"):
+            done = check is not None and check.correct
+            xp_now = "Solved" if done else f"Solve now: +{solve_xp(used, bool(state.get('solution_seen')))} XP"
+            st.html(f'<div style="display:flex;justify-content:space-between;gap:.4rem" class="small">'
+                    f'<b>Hints used: {used} of {MAX_HINTS}</b>'
+                    f'<span style="color:#9a4a07;font-weight:600">{xp_now}</span></div>'
+                    '<div class="levels">' + "<br>".join(
+                        f'<span class="{"used" if i < used else "open"}">{"●" if i < used else "○"} {i + 1} · '
+                        f'{name}{" (used)" if i < used else ""}</span>' for i, name in enumerate(HINT_LEVELS))
+                    + "</div>")
+            left_today = hint_limit().left(profile.id, date.today())
+            st.html(f'<div class="small muted">Hints left today: {left_today} of {hint_limit().per_day}</div>')
+            can_hint = check is not None and not check.correct and used < MAX_HINTS and left_today > 0
+            if st.button("Get a hint" if not used else "Next hint", width="stretch", disabled=not can_hint,
+                         key=f"hint_{task.id}"):
+                ask_hint()
+                st.rerun()
+            if check is None:
+                st.caption("Check your answer first: the hints are about your checked query.")
+            elif not check.correct and used >= MAX_HINTS:
+                st.caption("All hints used. Look at the rows marked 'Not expected' and try again.")
+            elif not check.correct and left_today == 0:
+                st.caption("You have used all your hints for today. The marks in your query still help, "
+                           "and tomorrow you get new hints.")
+
+        with st.form(key=f"ask_form_{task.id}", clear_on_submit=True, border=False):
+            st.text_input("Ask about this task", key=f"ask_{task.id}", placeholder="Why do I get too many rows?")
+            st.form_submit_button("Send", type="primary", on_click=ask_question)
+
+# Schema: the cards sit side by side across the full width (on phones they stack) -------------
+with st.container(key="card_schema"):
+    cards = ""
+    for table, columns in table_schema(task.db_id).items():
+        rows = "".join(
+            f'<div style="padding:.12rem .6rem"><span style="{"text-decoration:underline" if c.is_key else ""}">'
+            f'{ui.h(c.name)}</span> <span class="muted" style="font-size:.75rem">'
+            f'{"key" if c.is_key else ""}{" → " + ui.h(c.references) if c.references else ""}</span></div>'
+            for c in columns)
+        cards += (f'<div class="schemacard"><div class="schemahead">{ui.h(table)}</div>'
+                  f'<div style="padding:.3rem 0">{rows}</div></div>')
+    st.html(f'<b>Schema</b><div class="schemagrid">{cards}</div>')
+
+# Sample rows use the full page width, so whole rows fit without sideways scrolling
+with st.expander("Show sample rows"):
+    table = st.selectbox("Table", list(table_schema(task.db_id)), key=f"preview_{task.id}")
+    cols, rows = table_preview(task.db_id, table, limit=10)
+    st.html(ui.table(cols, [(r, "", "") for r in rows]))
+
+with st.expander("Start this task again"):
+    st.caption("Clears your query and the hints for this task. XP you already earned stays.")
+    if st.button("Reset this task"):
+        reset_task(task)
+        st.rerun()
