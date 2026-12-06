@@ -3,6 +3,12 @@
     python scripts/score_prompts.py                     # PromptTesting_Ilaria_filled.xlsx, judge claude-sonnet
     python scripts/score_prompts.py --limit 5           # try it on the first 5 hints first
     python scripts/score_prompts.py --judge openai-mini --input Other_Sheet.xlsx
+    python scripts/score_prompts.py --round 2           # (re)do a given scoring round
+
+Scoring rounds: the judge doesn't give exactly the same scores twice, so every call of the script
+does one more scoring round (round 1, then 2, then 3, ...) and the results file shows each round's
+scores next to each other plus their average. The ranking uses the average over all rounds.
+Run it 3 times to get 3 scores per hint. An interrupted round is finished by the next call.
 
 What it reads
 - The sheet with the hints (default PromptTesting_Ilaria_filled.xlsx): one row per test case, the
@@ -23,14 +29,16 @@ How it scores
 - Left out: "Course alignment" (the judge can't see the lectures; the slides are confidential).
 - "Admits uncertainty" and "No sycophancy" may be "not applicable" when the situation doesn't come up;
   they then don't count. The score of a hint is the mean of its criteria (0-2), also shown in %.
-- Verdicts are cached (output/score_prompts_cache.jsonl): running the script again only judges what
-  is new, so it costs nothing for hints judged before.
+- Verdicts are cached per round (output/score_prompts_cache.jsonl): earlier rounds are never judged
+  again, so a new call only pays for the new round. The results file is rebuilt from the cache.
 
 What it writes: <input>_scored.xlsx (the input file itself is not changed)
-- the hint sheet with the score of every hint cell added next to the hints (columns O-Q),
-- "Ranking": the prompts S0-S7 on their first hints over all 8 cases (best first), and each settings
-  step compared with its base prompt on the same cases,
-- "Scores": one row per hint with every criterion, the mean and the judge's reasons,
+- the hint sheet with the score of every hint cell next to the hints: round 1 in O-Q, round 2 in R-T,
+  round 3 in U-W, ..., then the average over the rounds,
+- "Ranking": the prompts S0-S7 on their first hints over all 8 cases (best first, by the average over
+  the rounds, with each round's score % to show how much it varies), and each settings step compared
+  with its base prompt on the same cases,
+- "Scores": one row per hint and round with every criterion, the mean and the judge's reasons,
 - "Judge info": judge model, criteria used and left out, tokens and approximate cost.
 """
 
@@ -62,7 +70,7 @@ from sitt.paths import DATA_DIR  # noqa: E402
 from sitt.tasks import get_task  # noqa: E402
 
 MODEL_COLUMNS = {"J": "groq-gpt-oss", "K": "groq-gpt-oss-20b", "L": "groq-qwen"}
-SCORE_COLUMNS = {"J": "O", "K": "P", "L": "Q"}            # where each model's score goes
+FIRST_SCORE_COLUMN = 15                                   # O: round 1 in O-Q, round 2 in R-T, ...
 SETTING_COLUMNS = {"B": "temperature", "C": "max tokens", "D": "top_p", "E": "frequency penalty",
                    "F": "presence penalty"}
 LEFT_OUT = {"Course alignment": "the judge can't see the lectures (the slides are confidential), so it could only guess"}
@@ -270,10 +278,22 @@ class Judge:
                 except (json.JSONDecodeError, KeyError):
                     continue
 
-    def judge(self, user: str) -> tuple[dict | None, str]:
-        messages = [{"role": "system", "content": self.system}, {"role": "user", "content": user}]
-        key = hashlib.sha256(json.dumps([get_model_config(self.model).model, messages],
-                                        ensure_ascii=False).encode("utf-8")).hexdigest()
+    def _messages(self, user: str) -> list[dict]:
+        return [{"role": "system", "content": self.system}, {"role": "user", "content": user}]
+
+    def key(self, user: str, round_no: int) -> str:
+        """Cache key of one hint in one scoring round (round 1 keeps the key of the first version)."""
+        parts = [get_model_config(self.model).model, self._messages(user)]
+        if round_no > 1:
+            parts.append(f"scoring round {round_no}")
+        return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def cached(self, user: str, round_no: int) -> dict | None:
+        return self.cache.get(self.key(user, round_no))
+
+    def judge(self, user: str, round_no: int) -> tuple[dict | None, str]:
+        messages = self._messages(user)
+        key = self.key(user, round_no)
         if key in self.cache:
             return self.cache[key], ""
         client = LLMClient.from_name(self.model)        # one client per call: safe in parallel threads
@@ -340,102 +360,139 @@ def _write_table(ws, start_row: int, headers: list[str], rows: list[list], width
     return start_row + len(rows) + 2
 
 
-def write_results(src: Path, out: Path, hints: list[Hint], verdicts: dict[int, dict], criteria: list[Criterion],
-                  judge: Judge, failures: list[str]) -> list[tuple]:
+def write_results(src: Path, out: Path, hints: list[Hint], rounds: dict[int, dict[int, dict]],
+                  criteria: list[Criterion], judge: Judge, failures: list[str]) -> list[tuple]:
+    """rounds: scoring round -> {hint index -> verdict}. Scores are averaged over the rounds."""
     wb = openpyxl.load_workbook(src)
     ws = wb.worksheets[0]
-    scored = [(h, verdicts[i]) for i, h in enumerate(hints) if i in verdicts]
+    numbers = sorted(rounds)
+    judged = sorted({i for r in numbers for i in rounds[r]})
 
-    # 1. Next to the hints: the score of each cell (mean over its runs), 0-2.
-    ws["O1"] = "AI judge score (mean of the criteria, 0–2)"
-    ws["O1"].font = BOLD
-    for col, score_col in SCORE_COLUMNS.items():
-        ws[f"{score_col}2"] = f"Score {MODEL_COLUMNS[col]}"
-        ws[f"{score_col}2"].font = BOLD
-        ws.column_dimensions[score_col].width = 14
-    per_cell = defaultdict(list)
-    for h, v in scored:
-        per_cell[(h.row, h.column)].append(hint_mean(v))
-    for (row, col), values in per_cell.items():
-        ws[f"{SCORE_COLUMNS[col]}{row}"] = _avg(values)
+    def score(i: int, r: int | None = None) -> float | None:
+        """A hint's score: in round r, or the average over the rounds that judged it."""
+        if r is not None:
+            return hint_mean(rounds[r][i]) if i in rounds[r] else None
+        return _avg(score(i, n) for n in numbers)
+
+    def crit(i: int, name: str) -> float | None:
+        return _avg(rounds[r][i][name]["score"] for r in numbers if i in rounds[r])
+
+    first = [i for i in judged if hints[i].attempt == 1]
+
+    # 1. Next to the hints: the score of each cell (mean over its runs), per round, then the average.
+    blocks = [(f"Round {r}", r) for r in numbers] + ([("Average", None)] if len(numbers) > 1 else [])
+    for b, (label, r) in enumerate(blocks):
+        for j, (col, model) in enumerate(MODEL_COLUMNS.items()):
+            letter = openpyxl.utils.get_column_letter(FIRST_SCORE_COLUMN + 3 * b + j)
+            if j == 0:
+                ws[f"{letter}1"] = f"AI judge score, {label.lower()} (0–2)" if r else \
+                    f"AI judge score, average of rounds {', '.join(map(str, numbers))} (0–2)"
+                ws[f"{letter}1"].font = BOLD
+            ws[f"{letter}2"] = f"{label}: {model}"
+            ws[f"{letter}2"].font = BOLD
+            ws.column_dimensions[letter].width = 14
+            per_cell = defaultdict(list)
+            for i in judged:
+                if hints[i].column == col:
+                    per_cell[hints[i].row].append(score(i, r))
+            for row, values in per_cell.items():
+                ws[f"{letter}{row}"] = _avg(values)
 
     # 2. Ranking
     rk = wb.create_sheet("Ranking")
-    first = [(h, v) for h, v in scored if h.attempt == 1]
     prompt_rows = []
-    for step in sorted({h.step for h, _ in first if h.is_prompt_step}):
-        group = [(h, v) for h, v in first if h.step == step]
-        follow = [hint_mean(v) for h, v in scored if h.step == step and h.attempt > 1]
-        by_model = [_avg(hint_mean(v) for h, v in group if h.model == m) for m in MODEL_COLUMNS.values()]
-        m = _avg(hint_mean(v) for _, v in group)
-        prompt_rows.append([group[0][0].prompt_id, step, m, _pct(m), *by_model, len(group),
+    for step in sorted({hints[i].step for i in first if hints[i].is_prompt_step}):
+        group = [i for i in first if hints[i].step == step]
+        follow = [score(i) for i in judged if hints[i].step == step and hints[i].attempt > 1]
+        by_model = [_avg(score(i) for i in group if hints[i].model == m) for m in MODEL_COLUMNS.values()]
+        by_round = [_pct(_avg(score(i, r) for i in group)) for r in numbers]
+        m = _avg(score(i) for i in group)
+        prompt_rows.append([hints[group[0]].prompt_id, step, m, _pct(m), *by_round, *by_model, len(group),
                             _avg(follow) if follow else ""])
     prompt_rows.sort(key=lambda r: -(r[2] or 0))
     for rank, row in enumerate(prompt_rows, start=1):
         row.insert(0, rank)
-    rk["A1"] = "Prompts S0–S7: first hints on all 8 test cases, default settings (best first)"
+    rounds_text = f"average of {len(numbers)} scoring rounds" if len(numbers) > 1 else "1 scoring round"
+    rk["A1"] = f"Prompts S0–S7: first hints on all 8 test cases, default settings, {rounds_text} (best first)"
     rk["A1"].font = Font(bold=True, size=12)
-    nxt = _write_table(rk, 2, ["Rank", "Prompt", "Step", "Mean (0–2)", "Score %", *[f"Mean {m}" for m in MODEL_COLUMNS.values()],
+    nxt = _write_table(rk, 2, ["Rank", "Prompt", "Step", "Mean (0–2)", "Score %",
+                               *[f"Score % round {r}" for r in numbers],
+                               *[f"Mean {m}" for m in MODEL_COLUMNS.values()],
                                "Hints judged", "T04 2nd/3rd hints (mean)"], prompt_rows,
-                       [7, 9, 52, 11, 9, 16, 18, 13, 10, 14])
+                       [7, 9, 52, 11, 9, *[10] * len(numbers), 16, 18, 13, 10, 14])
 
-    base_means: dict[tuple[str, str], float | None] = {}
     settings_rows = []
-    for step in sorted({h.step for h, _ in first if not h.is_prompt_step}):
-        group = [(h, v) for h, v in first if h.step == step]
-        pid, cases = group[0][0].prompt_id, {h.case for h, _ in group}
-        base = [hint_mean(v) for h, v in first if h.is_prompt_step and h.prompt_id == pid and h.case in cases]
-        m, b = _avg(hint_mean(v) for _, v in group), _avg(base)
+    for step in sorted({hints[i].step for i in first if not hints[i].is_prompt_step}):
+        group = [i for i in first if hints[i].step == step]
+        h0 = hints[group[0]]
+        cases = {hints[i].case for i in group}
+        base = [i for i in first if hints[i].is_prompt_step and hints[i].prompt_id == h0.prompt_id
+                and hints[i].case in cases]
+        m, b = _avg(score(i) for i in group), _avg(score(i) for i in base)
         diff = None if m is None or b is None else round(m - b, 3)
-        settings_rows.append([step, group[0][0].settings, pid, ", ".join(sorted(cases)), m, b, diff, len(group)])
+        per_round = []
+        for r in numbers:
+            mr, br = _avg(score(i, r) for i in group), _avg(score(i, r) for i in base)
+            per_round.append(None if mr is None or br is None else round(mr - br, 3))
+        settings_rows.append([step, h0.settings, h0.prompt_id, ", ".join(sorted(cases)), m, b, diff,
+                              *per_round, len(group)])
     rk.cell(nxt, 1, "Settings steps: compared with their base prompt on the same test cases "
                     "(difference > 0 = the setting made the hints better)").font = Font(bold=True, size=12)
     nxt = _write_table(rk, nxt + 1, ["Step", "Setting", "Base prompt", "Test cases", "Mean (0–2)",
-                                     "Base prompt mean", "Difference", "Hints judged"], settings_rows)
+                                     "Base prompt mean", "Difference",
+                                     *[f"Difference round {r}" for r in numbers], "Hints judged"], settings_rows)
 
     crit_rows = []
     for c in criteria:
         row = [c.name]
         for p in [r[1] for r in prompt_rows]:
-            row.append(_avg(v[c.name]["score"] for h, v in first if h.is_prompt_step and h.prompt_id == p))
+            row.append(_avg(crit(i, c.name) for i in first if hints[i].is_prompt_step and hints[i].prompt_id == p))
         crit_rows.append(row)
-    rk.cell(nxt, 1, "Mean per criterion and prompt (first hints, all 8 test cases)").font = Font(bold=True, size=12)
+    rk.cell(nxt, 1, f"Mean per criterion and prompt (first hints, all 8 test cases, {rounds_text})").font = \
+        Font(bold=True, size=12)
     _write_table(rk, nxt + 1, ["Criterion", *[r[1] for r in prompt_rows]], crit_rows)
 
-    # 3. Every hint with its scores and reasons
+    # 3. Every hint, every round, with its scores and reasons
     sc = wb.create_sheet("Scores")
     rows = []
-    for h, v in scored:
-        m = hint_mean(v)
-        rows.append([h.step, h.prompt_id, h.settings or "default", h.case, h.task_id, h.attempt, h.model, h.run,
-                     h.text, *[v[c.name]["score"] if v[c.name]["score"] is not None else "n/a" for c in criteria],
-                     round(m, 3) if m is not None else None, _pct(m),
-                     "\n".join(f"{c.name}: {v[c.name]['reason']}" for c in criteria)])
-    _write_table(sc, 1, ["Step", "Prompt", "Settings", "Case", "Task", "Hint no.", "Model", "Run", "Hint",
-                         *[c.name for c in criteria], "Mean (0–2)", "Score %", "Judge's reasons"], rows,
-                 [30, 8, 16, 7, 7, 8, 16, 6, 60] + [10] * len(criteria) + [10, 9, 80])
-    sc.freeze_panes = "J2"
+    for i in judged:
+        h = hints[i]
+        for r in numbers:
+            if i not in rounds[r]:
+                continue
+            v = rounds[r][i]
+            m = hint_mean(v)
+            rows.append([h.step, h.prompt_id, h.settings or "default", h.case, h.task_id, h.attempt, h.model, h.run,
+                         r, h.text, *[v[c.name]["score"] if v[c.name]["score"] is not None else "n/a" for c in criteria],
+                         round(m, 3) if m is not None else None, _pct(m),
+                         "\n".join(f"{c.name}: {v[c.name]['reason']}" for c in criteria)])
+    _write_table(sc, 1, ["Step", "Prompt", "Settings", "Case", "Task", "Hint no.", "Model", "Run", "Scoring round",
+                         "Hint", *[c.name for c in criteria], "Mean (0–2)", "Score %", "Judge's reasons"], rows,
+                 [30, 8, 16, 7, 7, 8, 16, 6, 9, 60] + [10] * len(criteria) + [10, 9, 80])
+    sc.freeze_panes = "K2"
 
     # 4. Judge info
     info = wb.create_sheet("Judge info")
     lines = [
         ("Judge model", f"{judge.model} ({get_model_config(judge.model).model})"),
-        ("Scored on", datetime.now().strftime("%Y-%m-%d %H:%M")),
-        ("Hints judged", f"{len(scored)} of {len(hints)}"),
+        ("Written on", datetime.now().strftime("%Y-%m-%d %H:%M")),
+        ("Scoring rounds", ", ".join(f"round {r}: {len(rounds[r])} of {len(hints)} hints" for r in numbers)),
         ("Criteria used", ", ".join(c.name for c in criteria)),
         ("Left out", "; ".join(f"{k}: {why}" for k, why in LEFT_OUT.items())),
         ("May be 'not applicable'", ", ".join(sorted(MAY_NOT_APPLY)) + " (not counted when they don't apply)"),
-        ("Score of a hint", "mean of its criteria (0–2); Score % = mean / 2"),
-        ("Cell scores (columns O–Q)", "mean over the runs in that cell"),
-        ("Tokens (new calls this run)", f"{judge.tokens[0]:,} sent, {judge.tokens[1]:,} received in {judge.new_calls} calls"),
-        ("Approx. cost this run", f"${judge.cost():.2f} (cached verdicts cost nothing)"),
+        ("Score of a hint", "mean of its criteria (0–2) in one round; across rounds the average of the rounds; "
+                            "Score % = mean / 2"),
+        ("Cell scores (hint sheet)", "mean over the runs in that cell; one block of 3 columns per round, "
+                                     "then the average"),
+        ("Tokens (new calls this call)", f"{judge.tokens[0]:,} sent, {judge.tokens[1]:,} received in {judge.new_calls} calls"),
+        ("Approx. cost this call", f"${judge.cost():.2f} (cached verdicts cost nothing)"),
         ("Failed", "; ".join(failures) or "none"),
         ("Note", "An AI judge is a first ranking, not a replacement for the team's own scoring: "
                  "compare it with a sample scored by hand."),
     ]
     _write_table(info, 1, ["", ""], [list(x) for x in lines], [28, 120])
     wb.save(out)
-    return [(r[0], r[1], r[2], r[3], r[4]) for r in prompt_rows]
+    return [(r[0], r[1], r[2], r[3], r[4], r[5:5 + len(numbers)]) for r in prompt_rows]
 
 
 # --------------------------------------------------------------------------- #
@@ -448,6 +505,8 @@ def main() -> None:
     ap.add_argument("--output", default=None, help="default: <input>_scored.xlsx")
     ap.add_argument("--limit", type=int, default=None, help="judge only the first N hints (to try it out)")
     ap.add_argument("--workers", type=int, default=4, help="hints judged at the same time")
+    ap.add_argument("--round", type=int, default=None,
+                    help="scoring round to do (default: the next one not done yet)")
     args = ap.parse_args()
 
     src = Path(args.input)
@@ -456,16 +515,22 @@ def main() -> None:
     gold = {c["id"]: c for c in json.loads((DATA_DIR / "gold_standard_cases.json").read_text(encoding="utf-8"))["cases"]}
     hints = read_hints(src)
     todo = list(enumerate(hints))[: args.limit] if args.limit else list(enumerate(hints))
-    print(f"{len(criteria)} criteria, {len(hints)} hints in {src.name}; judging {len(todo)} with {args.judge}", flush=True)
-
     judge = Judge(args.judge, criteria)
-    verdicts: dict[int, dict] = {}
+    messages = {i: user_message(h, gold) for i, h in enumerate(hints)}
+
+    # The round to do: the first one that isn't complete for these hints (or --round).
+    round_no = args.round or 1
+    while args.round is None and all(judge.cached(messages[i], round_no) for i, _ in todo):
+        round_no += 1
+    print(f"{len(criteria)} criteria, {len(hints)} hints in {src.name}; scoring round {round_no}: "
+          f"judging {len(todo)} with {args.judge}", flush=True)
+
     failures: list[str] = []
     done = [0]
 
     def work(item):
         i, h = item
-        verdict, error = judge.judge(user_message(h, gold))
+        verdict, error = judge.judge(messages[i], round_no)
         with judge.lock:
             done[0] += 1
             if verdict is None:
@@ -475,19 +540,29 @@ def main() -> None:
         return i, verdict
 
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        for i, verdict in pool.map(work, todo):
-            if verdict is not None:
-                verdicts[i] = verdict
+        list(pool.map(work, todo))
 
-    ranking = write_results(src, out, hints, verdicts, criteria, judge, failures)
+    # Every round in the cache (for the hints of this run), the one just done included.
+    rounds: dict[int, dict[int, dict]] = {}
+    r = 1
+    while True:
+        found = {i: v for i, _ in todo if (v := judge.cached(messages[i], r)) is not None}
+        if found:
+            rounds[r] = found
+        elif r >= round_no:
+            break
+        r += 1
+
+    ranking = write_results(src, out, hints, rounds, criteria, judge, failures)
     print(f"\nSaved {out}")
     print(f"Tokens this run: {judge.tokens[0]:,} sent, {judge.tokens[1]:,} received · approx. ${judge.cost():.2f}")
     print(f"{len(failures)} failed" + (":" if failures else ""))
     for f in failures[:20]:
         print("  ", f)
-    print("\nRanking of the prompts (first hints, all 8 cases):")
-    for rank, pid, step, m, pct in ranking:
-        print(f"  {rank}. {pid}  {pct:>4}  (mean {m})  {step}")
+    print(f"\nRanking of the prompts (first hints, all 8 cases, rounds {', '.join(map(str, rounds))}):")
+    for rank, pid, step, m, pct, per_round in ranking:
+        spread = f"  rounds: {' / '.join(per_round)}" if len(per_round) > 1 else ""
+        print(f"  {rank}. {pid}  {pct:>4}  (mean {m}){spread}  {step}")
 
 
 if __name__ == "__main__":
