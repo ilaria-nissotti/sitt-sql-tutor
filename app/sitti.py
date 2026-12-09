@@ -14,7 +14,10 @@ from pathlib import Path
 
 import streamlit as st
 
-from sitt.units import load_units
+from sitt.profile_store import get_profile
+from sitt.progress import task_position
+from sitt.ui.student import all_tasks, check_questions, today
+from sitt.units import get_unit, load_units
 
 ss = st.session_state
 
@@ -114,10 +117,38 @@ def welcome():
         todays_plan()
 
 
+def today_summary():
+    """A short list of today's work, folded away: topics, solved tasks, check-yourself questions."""
+    day = today().isoformat()
+    events = [e for e in get_profile().events if e.day == day]
+    tasks = {t.id: t for t in all_tasks()}
+    solved = [tasks[e.item] for e in events if e.kind in ("solved", "practice") and e.item in tasks]
+    solved = list({t.id: t for t in solved}.values())                       # each task once
+    questions = {q["id"]: q for q in check_questions()}
+    checks = [questions[e.item] for e in events if e.kind == "check" and e.item in questions]
+    units = sorted({task_position(t, all_tasks())[0].id for t in solved} | {q["unit"] for q in checks})
+
+    with st.expander(f"Today's summary · {len(solved)} task{'s' if len(solved) != 1 else ''} solved"):
+        if not units:
+            st.markdown("Nothing solved yet today.")
+            return
+        lines = ["**Topics**"] + [f"- {u} · {get_unit(u).name}" for u in units]
+        if solved:
+            lines += ["", "**Tasks solved**"]
+            for t in solved:
+                unit, pos, count = task_position(t, all_tasks())
+                text = t.text if len(t.text) <= 60 else t.text[:60] + "…"
+                lines.append(f"- Unit {unit.id} · Task {pos} of {count}: {text}")
+        if checks:
+            lines += ["", f"**Check-yourself questions answered:** {len(checks)}"]
+        st.markdown("\n".join(lines))
+
+
 @st.dialog(" ", width="medium")
 def session_review():
     """The blue button in the top bar: what are your goals for next session."""
     sitti_says("Well done today! What are your goals for next session?")
+    today_summary()
     st.markdown("#### Your goals for next session")
     st.text_area("Your goals for next session", key="review_next_in", value=ss.get("review_next", ""),
                  height=110, label_visibility="collapsed",
