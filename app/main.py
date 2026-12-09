@@ -96,3 +96,4 @@ page.run()
 
 # After the page, so whatever it changed (a solved task, a nickname) is saved in the browser in this run.
 sync_profile()
+sitti.review_store()        # the last "Wrap up", kept in the browser for the next welcome

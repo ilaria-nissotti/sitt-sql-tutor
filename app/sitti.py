@@ -1,10 +1,14 @@
 """Sitti, the tutor mascot: greets you when the app opens (today's topics and plan) and asks
-what you learned when you end a session (the blue button in the top bar).
+for your goals for next session when you end a session (the blue button in the top bar).
 
 Both are Streamlit dialogs. Streamlit requires a dialog title: a blank one, so only Sitti speaks.
-What the student writes stays in the session (st.session_state) and is shown on Home."""
+What the student writes is shown on Home. The goals for next session from the last "Wrap up" are also kept in the browser
+(localStorage, assets/review_store.js; never in the shared database), so the welcome window of the
+next visit shows it. Call review_store() once per run, at the end (app/main.py)."""
 
 import base64
+from datetime import date
+from functools import lru_cache
 from html import escape
 from pathlib import Path
 
@@ -32,6 +36,44 @@ STYLE = """<style>
 </style>"""
 
 
+MAX_REVIEW = 2000    # characters per field kept in the browser
+
+
+@lru_cache(maxsize=None)
+def _review_component():
+    js = (Path(__file__).parent / "assets" / "review_store.js").read_text(encoding="utf-8")
+    return st.components.v2.component("sitt_review_store", js=js, css="", isolate_styles=True)
+
+
+def review_store():
+    """Render the (invisible) store: save the review written in this visit, and receive the one
+    from the last visit once. When it arrives, the page is drawn again so the welcome window shows it."""
+    result = _review_component()(key="sitt_review_store", data={"save": ss.get("review_to_save")},
+                                 on_review_change=lambda: None)
+    raw = getattr(result, "review", None) if result is not None else None
+    if raw is not None and "last_review" not in ss:
+        clean = {k: str(raw.get(k) or "").strip()[:MAX_REVIEW] for k in ("next", "day")} \
+            if isinstance(raw, dict) else {}
+        ss["last_review"] = clean if clean.get("next") else {}
+        if ss["last_review"] and not ss.get("plan_asked"):
+            st.rerun()
+
+
+def last_review_box(review):
+    """The goals for next session the student wrote in "Wrap up" last time, for the welcome window."""
+    when = review.get("day", "")
+    try:
+        when = date.fromisoformat(when).strftime("%-d %B")
+    except ValueError:
+        pass
+    st.html('<div class="small" style="padding:.7rem .9rem;background:#e6eaf6;border-radius:10px;'
+            'margin-bottom:.4rem">'
+            f'<div class="muted small">Last session{" · " + escape(when) if when else ""}</div>'
+            + (f'<div style="white-space:pre-line;margin-top:.2rem"><b>Your goals for this session:</b> '
+               f'{escape(review["next"])}</div>' if review.get("next") else '')
+            + '</div>')
+
+
 def sitti_says(text):
     """Sitti on the left, a speech bubble with `text` (plain text) on the right."""
     st.html(f'{STYLE}<div class="sitti-hello"><img src="{SITTI}" alt="Sitti">'
@@ -41,7 +83,13 @@ def sitti_says(text):
 @st.dialog(" ", width="medium", dismissible=False)
 def todays_plan():
     """Asked when the app is opened: today's topics and plan, which Home shows afterwards."""
-    sitti_says("Hi, I'm Sitti! Nice to see you. What do you want to learn today?")
+    last = ss.get("last_review")
+    if last:
+        sitti_says("Hi, I'm Sitti! Welcome back. These were your goals for today. "
+                   "What do you want to learn today?")
+        last_review_box(last)
+    else:
+        sitti_says("Hi, I'm Sitti! Nice to see you. What do you want to learn today?")
     st.markdown("#### Today's topics")
     st.pills("Topics", [f"{u.id} · {u.name}" for u in load_units()], selection_mode="multi",
              key="plan_goal_in", label_visibility="collapsed")
@@ -68,17 +116,14 @@ def welcome():
 
 @st.dialog(" ", width="medium")
 def session_review():
-    """The blue button in the top bar: what did you learn, what are your goals for next session."""
-    sitti_says("Well done today! Tell me what you learned, and what your goals are for next session.")
-    st.markdown("#### What did you learn today?")
-    st.text_area("What did you learn today?", key="review_learned_in", value=ss.get("review_learned", ""),
-                 height=130, label_visibility="collapsed",
-                 placeholder="e.g. how a JOIN combines two tables, and why I need the ON condition")
+    """The blue button in the top bar: what are your goals for next session."""
+    sitti_says("Well done today! What are your goals for next session?")
     st.markdown("#### Your goals for next session")
     st.text_area("Your goals for next session", key="review_next_in", value=ss.get("review_next", ""),
                  height=110, label_visibility="collapsed",
                  placeholder="e.g. solve the GROUP BY tasks without a hint")
     if st.button("Save", type="primary", width="stretch"):
-        ss["review_learned"] = ss.get("review_learned_in", "").strip()
         ss["review_next"] = ss.get("review_next_in", "").strip()
+        # only the goals are kept in the browser: the welcome window of the next visit shows them
+        ss["review_to_save"] = {"next": ss["review_next"][:MAX_REVIEW], "day": date.today().isoformat()}
         st.rerun()
