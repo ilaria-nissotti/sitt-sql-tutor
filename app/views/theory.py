@@ -28,6 +28,12 @@ if ss.get("theory_unit") not in [u.id for u in units]:
 selected = next(u for u in units if u.id == ss["theory_unit"])
 chat_log = ss.setdefault("theory_chat", [])
 
+# Active Recall notes last only while the same topic is open: another topic clears them.
+if ss.get("recall_unit") != selected.id:
+    for k in [k for k in ss if str(k).startswith("recall_note_")]:
+        del ss[k]
+    ss["recall_unit"] = selected.id
+
 
 def ask():
     question = ss.get("theory_q", "").strip()
@@ -46,6 +52,47 @@ def ask():
 
 def pick(unit_id):
     ss["theory_unit"] = unit_id
+
+
+@st.dialog("🧠 Active Recall", width="medium")
+def active_recall(unit):
+    """A window over the page, so the explanation is hidden while you write from memory."""
+    # Streamlit puts a dialog at the top centre of the screen: lay it exactly over the middle column
+    # (explanation + theory chat), so that column is hidden while you write from memory.
+    st.html("""<script>
+      function placeRecall(tries) {
+        const overlay = document.querySelector('.stDialog');
+        const panel = overlay && overlay.firstElementChild;
+        const card = document.querySelector('.st-key-card_concepts');
+        const col = card && card.closest('[data-testid="stColumn"]');
+        if (!panel || !col) { if (tries < 40) requestAnimationFrame(() => placeRecall(tries + 1)); return; }
+        const r = col.getBoundingClientRect();
+        const top = Math.max(8, r.top), bottom = Math.min(window.innerHeight - 8, r.bottom);
+        const set = (el, k, v) => el.style.setProperty(k, v, 'important');
+        set(overlay, 'justify-content', 'flex-start');
+        set(overlay, 'padding', top + 'px 0 0 ' + r.left + 'px');
+        set(panel, 'margin', '0');
+        set(panel, 'width', r.width + 'px');
+        set(panel, 'min-width', '0');
+        set(panel, 'max-width', 'none');
+        set(panel, 'min-height', Math.max(320, bottom - top) + 'px');
+      }
+      placeRecall(0);
+      window.addEventListener('resize', () => placeRecall(0));
+    </script>""", unsafe_allow_javascript=True)
+    st.html(f'<b>{ui.h(unit.name)}</b>'
+            '<div class="muted small" style="margin-top:.2rem">Write down from memory what you just learned: '
+            'the key terms, what they do, an example. Then show the theory again and compare.</div>'
+            # no "Press ⌘+Enter to apply" under the text field: the button below is the way on
+            '<style>.stDialog [data-testid="InputInstructions"] {display: none;}</style>')
+    # Streamlit forgets a widget's value once the window is closed: keep a copy under a second key.
+    saved, key = f"recall_note_{unit.id}", f"recall_{unit.id}"
+    st.text_area("What I just learned", value=ss.get(saved, ""), key=key, height=200,
+                 placeholder="In my own words: …", label_visibility="collapsed",
+                 on_change=lambda: ss.update({saved: ss[key]}))
+    if st.button("Show the theory again", key=f"recall_done_{unit.id}", type="primary"):
+        ss[saved] = ss[key]
+        st.rerun()                      # closes the window: the theory is visible again
 
 
 # Where you are in the course ----------------------------------------------------------------
@@ -84,6 +131,11 @@ with main_col:
         place = format_range(slide_range(selected, slides))
         st.markdown(f"### {ui.h(selected.name)}")
         st.html(f'<div class="muted small">Unit {selected.id}{" · your " + ui.h(place) if place else ""}</div>')
+        recalled = ss.get(f"recall_note_{selected.id}", "").strip()
+        if recalled:                    # what was written in Active Recall, to compare with the theory below
+            st.html(f'<div class="small" style="margin-top:.6rem;padding:.6rem .8rem;background:#e6eaf6;'
+                    f'border-radius:8px"><b>Your Active Recall</b><div style="white-space:pre-line;'
+                    f'margin-top:.2rem">{ui.h(recalled)}</div></div>')
         for cid in selected.concepts:
             c = get_concept(cid)
             st.html(f'<div style="margin-top:.8rem"><b>{ui.h(c.name)}</b>'
@@ -169,3 +221,7 @@ with slides_col:
                         st.rerun()
             if not found:
                 ui.empty("This topic was not found in your slides.")
+
+    # Active recall: write down from memory what you just learned, then compare -----------------
+    if st.button("🧠 Active Recall", key="recall_toggle", width="stretch", type="primary"):
+        active_recall(selected)
