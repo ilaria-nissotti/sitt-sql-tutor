@@ -54,7 +54,7 @@ def pick(unit_id):
     ss["theory_unit"] = unit_id
 
 
-@st.dialog("🧠 Active Recall", width="medium")
+@st.dialog("Active Recall", width="medium")
 def active_recall(unit):
     """A window over the page, so the explanation is hidden while you write from memory."""
     # Streamlit puts a dialog at the top centre of the screen: lay it exactly over the middle column
@@ -223,5 +223,5 @@ with slides_col:
                 ui.empty("This topic was not found in your slides.")
 
     # Active recall: write down from memory what you just learned, then compare -----------------
-    if st.button("🧠 Active Recall", key="recall_toggle", width="stretch", type="primary"):
+    if st.button("Active Recall", key="recall_toggle", width="stretch", type="primary"):
         active_recall(selected)

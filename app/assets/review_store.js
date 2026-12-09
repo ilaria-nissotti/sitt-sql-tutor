@@ -1,8 +1,8 @@
-// Keeps the goals for next session from the student's last "Wrap up" in this browser
+// Keeps the topics and goals for next session from the student's last "Wrap up" in this browser
 // (localStorage), so Sitti can show it in the welcome window of the next visit. Invisible.
 // Only in this browser: never sent to the shared database.
 //
-// data: { save: {next, day} | null }   the review to store (written when it changed)
+// data: { save: {next, topics: [unit ids], day} | null }   the review to store (written when it changed)
 // Sends to Python once per page load: setStateValue("review", the review stored BEFORE this visit, or {}).
 
 const KEY = "sitt-review-v1";
