@@ -39,6 +39,15 @@ if goal or plan:                        # what the student wrote in the welcome 
             + (f'<div style="white-space:pre-line;margin-top:.2rem"><b>My plan:</b> {ui.h(plan)}</div>' if plan else '')
             + '</div>')
 
+learned, nxt = st.session_state.get("review_learned"), st.session_state.get("review_next")
+if learned or nxt:                      # what the student wrote in "Wrap up" (top bar)
+    st.html('<div class="small" style="padding:.6rem .9rem;background:#e6eaf6;border-radius:10px;'
+            'margin-bottom:.6rem">'
+            + (f'<div style="white-space:pre-line"><b>What I learned today:</b> {ui.h(learned)}</div>' if learned else '')
+            + (f'<div style="white-space:pre-line;margin-top:.2rem"><b>My goals for next session:</b> '
+               f'{ui.h(nxt)}</div>' if nxt else '')
+            + '</div>')
+
 hero, week = st.columns([2.6, 1.2], gap="medium")
 with hero:
     unit = s.continue_unit

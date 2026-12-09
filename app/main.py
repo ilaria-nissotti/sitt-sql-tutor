@@ -16,7 +16,6 @@ side by side with "Ask again", and no XP, hint cache or daily hint limit. For a 
 students, set SITT_TESTING=off: the switch is then hidden and the app is the plain student app.
 """
 
-import base64
 import os
 import sys
 from pathlib import Path
@@ -26,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import streamlit as st  # noqa: E402
 
+import sitti  # noqa: E402
 import ui  # noqa: E402
 from sitt.profile_store import sync_profile  # noqa: E402
 from sitt.slide_picker import slide_map_error, slide_picker  # noqa: E402
@@ -89,55 +89,7 @@ with st.sidebar:
 if st.session_state.pop("_testing_go_practice", False) and page.url_path != "practice":
     st.switch_page("views/practice.py")
 
-# As an <img> with a data URL: st.html filters an inline <svg> out of the page.
-SITTI = ("data:image/svg+xml;base64,"
-         + base64.b64encode((Path(__file__).parent / "assets" / "sitti.svg").read_bytes()).decode())
-
-
-# Streamlit requires a title: a blank one, so only Sitti greets you.
-@st.dialog(" ", width="medium", dismissible=False)
-def todays_plan():
-    """Asked once when the app is opened: Sitti greets you and asks for today's topics and plan,
-    which Home shows afterwards. (The question is in the window, not in its title: Streamlit cuts
-    a long dialog title off.)"""
-    st.html(f"""<style>
-      .sitti-hello {{display: flex; align-items: center; gap: 1.1rem; margin-bottom: .4rem;}}
-      .sitti-hello img {{width: 130px; height: auto; flex-shrink: 0;}}
-      .sitti-bubble {{position: relative; flex: 1; border: 3px solid #1d34ad; border-radius: 18px;
-                      padding: .9rem 1.1rem; background: #fff;}}
-      .sitti-bubble::before {{content: ""; position: absolute; left: -14px; top: 38%; width: 22px; height: 22px;
-                              background: #fff; border-left: 3px solid #1d34ad; border-bottom: 3px solid #1d34ad;
-                              transform: rotate(45deg);}}
-      .sitti-bubble b {{display: block; color: #12206b; font-size: 1.15rem; line-height: 1.35;}}
-      .sitti-bubble code {{display: block; margin-top: .6rem; padding: .5rem .7rem; border-radius: 10px;
-                           background: #e9edf9; color: #1d34ad; white-space: pre; font-size: .85rem;}}
-      @media (max-width: 520px) {{ .sitti-hello img {{width: 80px;}} }}
-    </style>
-    <div class="sitti-hello"><img src="{SITTI}" alt="Sitti">
-      <div class="sitti-bubble"><b>Hi, I'm Sitti! Nice to see you. What do you want to learn today?</b></div>
-    </div>""")
-    st.markdown("#### Today's topics")
-    st.pills("Topics", [f"{u.id} · {u.name}" for u in load_units()], selection_mode="multi",
-             key="plan_goal_in", label_visibility="collapsed")
-    st.markdown("#### What is your plan?")
-    st.text_area("What is your plan?", key="plan_how_in", height=130, label_visibility="collapsed",
-                 placeholder="e.g. read the theory first, then solve three tasks without a hint")
-    st.html('<style>.stDialog [data-testid="InputInstructions"] {display: none;}</style>')
-    go, skip = st.columns(2)
-    if go.button("Continue", type="primary", width="stretch"):
-        st.session_state["plan_goal"] = ", ".join(st.session_state.get("plan_goal_in") or [])
-        st.session_state["plan_how"] = st.session_state.get("plan_how_in", "").strip()
-        st.session_state["plan_asked"] = True
-        st.rerun()
-    if skip.button("Skip", width="stretch"):
-        st.session_state["plan_asked"] = True
-        st.rerun()
-
-
-# Shown on every run until Continue or Skip: the app reruns by itself right after it opens
-# (e.g. when the browser store loads), and a dialog that is not called again closes.
-if not st.session_state.get("plan_asked"):
-    todays_plan()
+sitti.welcome()
 
 ui.top_bar()
 page.run()

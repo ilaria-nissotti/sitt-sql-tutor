@@ -205,6 +205,10 @@ def top_bar():
             for path, label in (("views/home.py", "Home"), ("views/practice.py", "Practice"),
                                 ("views/theory.py", "Theory"), ("views/game.py", "Game")):
                 st.page_link(path, label=label, width="content")
+            # Sitti asks what you learned and what your goals are for next session (app/sitti.py).
+            if st.button("Wrap up", key="session_review", type="primary"):
+                import sitti
+                sitti.session_review()
         with st.container(key="toppills", width="content"):
             s = summary()
             testing = '<span class="pill">Testing mode</span>' if testing_choice() else ""
