@@ -31,6 +31,14 @@ def board_note():
     return f"Leaderboard: you are #{mine.rank} of {len(entries)} this week."
 
 
+goal, plan = st.session_state.get("plan_goal"), st.session_state.get("plan_how")
+if goal or plan:                        # what the student wrote in the welcome window
+    st.html('<div class="small" style="padding:.6rem .9rem;background:#e6eaf6;border-radius:10px;'
+            'margin-bottom:.6rem">'
+            + (f'<b>Today I want to learn:</b> {ui.h(goal)}' if goal else '')
+            + (f'<div style="white-space:pre-line;margin-top:.2rem"><b>My plan:</b> {ui.h(plan)}</div>' if plan else '')
+            + '</div>')
+
 hero, week = st.columns([2.6, 1.2], gap="medium")
 with hero:
     unit = s.continue_unit
