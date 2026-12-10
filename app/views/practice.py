@@ -1,7 +1,7 @@
 """Practice: solve a task, see the result, get hints, see how the query runs.
 
-Layout:  one header row: unit choice · task and progress · mastery · previous / next / next unit
-         task and schema | your query (start again ↺), sample rows and step by step below it, your result | tutor
+Layout:  task and schema | your query, your result, how your query runs | tutor
+         sample rows below
 (The schema sits under the task, next to the editor, so looking up a column needs no scrolling.)
 Checking: sitt.checker (no LLM). The editor marks the diagnosed mistakes (①, ②). Hints: sitt.hints
 with SITT_MODEL / SITT_STRATEGY (default self_check_ladder: three levels), with the hint cache and
@@ -59,11 +59,8 @@ unit_ids = [u.id for u in units]
 # Which unit and task: chosen on Home/Theory, else where the student stopped -----------------
 if s.get("practice_unit") not in unit_ids:
     s["practice_unit"] = summ.continue_unit.id if summ.continue_unit.id in unit_ids else unit_ids[0]
-# Unit choice and "Next unit →" side by side (the button is added below, once next_unit is known)
-unit_row = st.container(horizontal=True, gap="small", vertical_alignment="center")
-with unit_row:
-    unit_id = st.selectbox("Unit", unit_ids, key="practice_unit", label_visibility="collapsed", width=360,
-                           format_func=lambda i: f"Unit {i} · {next(u.name for u in units if u.id == i)}")
+unit_id = st.selectbox("Unit", unit_ids, key="practice_unit", label_visibility="collapsed",
+                       format_func=lambda i: f"Unit {i} · {next(u.name for u in units if u.id == i)}")
 unit = next(u for u in units if u.id == unit_id)
 unit_tasks = tasks_in(unit.id, tasks)
 ids = [t.id for t in unit_tasks]
@@ -95,48 +92,20 @@ def go_to_next_unit():
     s.pop("practice_task", None)
 
 
-
-def how_it_runs():
-    """How the query runs: clause by clause, no LLM (sitt.stepper). Content of the toolbar popover."""
-    run, check = state["run"], state["check"]
-    shown_sql = state["checked_sql"] if check else state.get("ran_sql", "")
-    ok = (check and check.status != "error") or (run and "columns" in run)
-    if not (is_select and ok and shown_sql.strip()):
-        st.caption("Run or check a query first: then you see here how the database runs it, step by step."
-                   if is_select else "Step by step is only shown for SELECT queries.")
-        return
-    result = step_through(shown_sql, task.db_id, task.setup_sql)
-    if result["error"]:
-        st.caption(result["error"])
-        return
-    steps = result["steps"]
-    wrong_rows = check and not check.correct and check.got_count != check.expected_count
-    focus = next((i for i, x in enumerate(steps) if x["key"] == "WHERE"), None) if wrong_rows else None
-    cards = ""
-    for i, step in enumerate(steps):
-        clause = step["clause"] if len(step["clause"]) < 34 else step["clause"][:32] + "…"
-        cards += (f'<div class="step{" on" if i == focus else ""}">'
-                  f'<div class="eyebrow">Step {i + 1} · {step["key"]}</div>'
-                  f'<div class="mono">{ui.h(clause)}</div>'
-                  f'<div class="big">{ui.h(step["headline"])}</div>'
-                  f'<div class="muted small">{ui.h(step["short"])}</div></div>')
-    st.html(f'<div class="stepgrid">{cards}</div>')
-    if st.button("Step through your query →"):
-        s.step_query, s.step_db, s.step_setup, s.step_index = shown_sql, task.db_id, task.setup_sql, 0
-        st.switch_page("views/steps.py")
-
-
-# Header: one row, unit choice · task and progress · mastery · navigation -------------------
-with unit_row:
+# Header -----------------------------------------------------------------------------------
+head_l, head_r = st.columns([3, 1.3], vertical_alignment="bottom")
+with head_l:
+    st.html(f'<div class="eyebrow">Unit {unit.id} · {ui.h(unit.name)}</div>')
+    st.markdown(f"## Task {pos + 1} of {len(unit_tasks)}{' ✓' if task.id in solved else ''}")
     segs = "".join(
         f'<span style="display:inline-block;width:30px;height:4px;border-radius:2px;margin-right:4px;'
         f'background:{"#0028a5" if t.id in solved else "#93a5e6" if i == pos else "#d9dde5"}"></span>'
         for i, t in enumerate(unit_tasks))
+    st.html(f"<div>{segs}</div>")
+with head_r:
     mastery = ("Unit mastered" if unit_progress.mastered else
-               f"Mastery: {unit_progress.no_hint} of {unit_progress.needed} without a hint")
-    st.html(f'<div style="display:flex;align-items:center;gap:.9rem;white-space:nowrap">'
-            f'<b style="font-size:1.15rem">Task {pos + 1} of {len(unit_tasks)}{" ✓" if task.id in solved else ""}</b>'
-            f'<span>{segs}</span><span class="muted small">{ui.h(mastery)}</span></div>', width="content")
+               f"Mastery: {unit_progress.no_hint} of {unit_progress.needed} tasks solved without a hint")
+    st.html(f'<div class="muted" style="text-align:right">{ui.h(mastery)}</div>')
     with st.container(horizontal=True, horizontal_alignment="right", gap="small"):
         st.button("← Previous", on_click=go_to, args=(pos - 1,), disabled=pos == 0, width="content")
         st.button("Next →", on_click=go_to, args=(pos + 1,), disabled=pos == len(ids) - 1, width="content")
@@ -144,6 +113,8 @@ with unit_row:
             st.button("Next unit →", on_click=go_to_next_unit, width="content",
                       type="primary" if pos == len(ids) - 1 else "secondary",
                       help=f"Unit {next_unit.id} · {next_unit.name}")
+        if st.button("Theory", width="content", help="Explanations and slides for this unit"):
+            ui.open_theory(unit.id)
 
 # Three columns: task and schema | your query and result | tutor -----------------------------
 with st.container(key="cols3"):
@@ -199,33 +170,16 @@ with mid:
         sql = sql_editor(f"editor_{task.id}_{s.get('editor_resets', 0)}", value=state["sql"], marks=marks,
                          marked_text=state["checked_sql"], missing=missing)
         state["sql"] = sql
-        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+        with st.container(horizontal=True, gap="small"):
             run_clicked = st.button("Run query", width="content", key=f"run_{task.id}")
             check_clicked = st.button("Check answer", type="primary", width="content", key=f"check_{task.id}")
-            # Start again, right-aligned in the editor
-            with st.container(horizontal=True, horizontal_alignment="right", key="tools"):
-                if st.button("↺", width="content", key=f"reset_{task.id}", help="Start this task again"):
-                    reset_task(task)
-                    st.rerun()
-
-    # Tools under the editor, right-aligned: sample rows, step by step (after the first check)
-    with st.container(horizontal=True, horizontal_alignment="right", gap="small", key="tools_below"):
-        with st.popover("Sample rows"):
-            table = st.selectbox("Table", list(table_schema(task.db_id)), key=f"preview_{task.id}")
-            cols, rows = table_preview(task.db_id, table, limit=10)
-            st.html(ui.table(cols, [(r, "", "") for r in rows]))
-        if state.get("checked_once"):          # only after the first "Check answer" of this task
-            with st.popover("Step-by-Step"):
-                how_it_runs()
 
     if run_clicked:
         state["check"], state["run"], state["ran_sql"] = None, run_statement(task, sql), sql
-        st.rerun()
     if check_clicked:
         state["run"] = None
         state["check"] = check_query(task, sql)
         state["checked_sql"] = sql
-        state["checked_once"] = True          # shows the Step-by-Step button in the toolbar
         if state["check"].correct and "gains" not in state and not testing:   # testing: no XP
             state["gains"] = on_solved(task, len(state["hints"]), bool(state.get("solution_seen")))
         st.rerun()   # draw the editor again, now with the marks
@@ -276,6 +230,31 @@ with mid:
             if check.correct:
                 with st.expander("Compare with the reference solution"):
                     st.code(task.gold_sql, language="sql")
+
+    # How the query runs: clause by clause, no LLM (sitt.stepper)
+    shown_sql = state["checked_sql"] if check else state.get("ran_sql", "")
+    ok = (check and check.status != "error") or (run and "columns" in run)
+    if is_select and ok and shown_sql.strip():
+        result = step_through(shown_sql, task.db_id, task.setup_sql)
+        with st.container(key="card_runs"), st.expander("How your query runs (step by step)"):
+            if result["error"]:
+                st.caption(result["error"])
+            else:
+                steps = result["steps"]
+                wrong_rows = check and not check.correct and check.got_count != check.expected_count
+                focus = next((i for i, x in enumerate(steps) if x["key"] == "WHERE"), None) if wrong_rows else None
+                cards = ""
+                for i, step in enumerate(steps):
+                    clause = step["clause"] if len(step["clause"]) < 34 else step["clause"][:32] + "…"
+                    cards += (f'<div class="step{" on" if i == focus else ""}">'
+                              f'<div class="eyebrow">Step {i + 1} · {step["key"]}</div>'
+                              f'<div class="mono">{ui.h(clause)}</div>'
+                              f'<div class="big">{ui.h(step["headline"])}</div>'
+                              f'<div class="muted small">{ui.h(step["short"])}</div></div>')
+                st.html(f'<div class="stepgrid">{cards}</div>')
+                if st.button("Step through your query →"):
+                    s.step_query, s.step_db, s.step_setup, s.step_index = shown_sql, task.db_id, task.setup_sql, 0
+                    st.switch_page("views/steps.py")
 
 
 # Right: tutor ---------------------------------------------------------------------------------
@@ -538,3 +517,15 @@ if testing and any("compare" in h for h in state["hints"]):
                     hint_bubble_testing(f"Hint {i}", own)
                     for k, extra in enumerate(h.get("again", {}).get(model, []), start=1):
                         hint_bubble_testing(f"Hint {i} · again {k}", extra)
+
+# Sample rows use the full page width, so whole rows fit without sideways scrolling
+with st.expander("Show sample rows"):
+    table = st.selectbox("Table", list(table_schema(task.db_id)), key=f"preview_{task.id}")
+    cols, rows = table_preview(task.db_id, table, limit=10)
+    st.html(ui.table(cols, [(r, "", "") for r in rows]))
+
+with st.expander("Start this task again"):
+    st.caption("Clears your query and the hints for this task. XP you already earned stays.")
+    if st.button("Reset this task"):
+        reset_task(task)
+        st.rerun()

@@ -25,7 +25,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import streamlit as st  # noqa: E402
 
-import sitti  # noqa: E402
 import ui  # noqa: E402
 from sitt.profile_store import sync_profile  # noqa: E402
 from sitt.slide_picker import slide_map_error, slide_picker  # noqa: E402
@@ -46,11 +45,6 @@ pages = [
     st.Page("views/steps.py", title="Step through your query", url_path="steps"),
 ]
 page = st.navigation(pages, position="hidden")
-
-# Active Recall notes (Theory) last only while you stay on Theory: another page clears them.
-if page.url_path != "theory":
-    for k in [k for k in st.session_state if str(k).startswith("recall_note_")]:
-        del st.session_state[k]
 
 
 def jump_to_task():
@@ -89,11 +83,8 @@ with st.sidebar:
 if st.session_state.pop("_testing_go_practice", False) and page.url_path != "practice":
     st.switch_page("views/practice.py")
 
-sitti.welcome()
-
 ui.top_bar()
 page.run()
 
 # After the page, so whatever it changed (a solved task, a nickname) is saved in the browser in this run.
 sync_profile()
-sitti.review_store()        # the last "Wrap up", kept in the browser for the next welcome
