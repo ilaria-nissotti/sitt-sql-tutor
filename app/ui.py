@@ -26,6 +26,10 @@ header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"] {pointer-ev
 [data-testid="stExpandSidebarButton"] {transform: translateY(-12px);}
 /* Streamlit only shows the arrow that closes the sidebar on hover; keep it visible so it is easy to find. */
 [data-testid="stSidebarCollapseButton"] {visibility: visible !important; display: block !important;}
+/* The arrow that closes the sidebar sits exactly where the arrow that opened it was (top left), so the
+   sidebar can be closed again without moving the mouse. */
+[data-testid="stSidebarHeader"] {justify-content: flex-start;}
+[data-testid="stSidebarCollapseButton"] {margin-left: -4px; transform: translateY(-12px);}
 .block-container {padding: 2.6rem 1.5rem 3rem 1.5rem; max-width: 100%;}
 div[class*="st-key-card"] {background:#fff; border:1px solid #e3e6ec; border-radius:12px; padding:1rem 1.1rem;}
 /* Top bar: one flexible row that wraps instead of cutting text off */
