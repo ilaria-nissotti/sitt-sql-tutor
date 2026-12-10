@@ -18,6 +18,12 @@ CSS = """
 #MainMenu, footer {display: none;}
 /* The header stays: it holds the button that opens the sidebar (lecture slides). */
 header[data-testid="stHeader"] {background: transparent;}
+/* The invisible header lies over the top bar and swallowed clicks on its upper half: let clicks
+   through it, except on the arrow that opens the sidebar. */
+header[data-testid="stHeader"], header[data-testid="stHeader"] [data-testid="stToolbar"] {pointer-events: none;}
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"] {pointer-events: auto;}
+/* The arrow that opens the sidebar sits a little higher, above the SITT logo instead of on it. */
+[data-testid="stExpandSidebarButton"] {transform: translateY(-12px);}
 /* Streamlit only shows the arrow that closes the sidebar on hover; keep it visible so it is easy to find. */
 [data-testid="stSidebarCollapseButton"] {visibility: visible !important; display: block !important;}
 .block-container {padding: 2.6rem 1.5rem 3rem 1.5rem; max-width: 100%;}
