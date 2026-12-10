@@ -60,7 +60,7 @@ with hero:
     st.html(f'<div class="hero"><div class="eyebrow" style="color:#c7cbd4">{eyebrow}</div>'
             f'<h2>Unit {unit.id} · {ui.h(unit.name)}</h2>'
             f'<div style="color:#d1d5db">{ui.h(detail)}</div></div>')
-    label = "Continue task" if s.next_task is not None else "Practise this unit again"
+    label = "Continue task" if s.next_task is not None else "Practice this unit again"
     if st.button(label, type="primary"):
         ui.open_practice(unit.id, s.next_task.id if s.next_task is not None else None)
 
@@ -100,5 +100,5 @@ for start in range(0, len(s.units), 5):
                     f'<div style="font-weight:600;margin:.35rem 0 .1rem 0;min-height:2.6em">{ui.h(up.unit.name)}</div>'
                     f'<div class="muted" style="font-size:.78rem;min-height:1.2em">{ui.h(place)}</div>'
                     f'{ui.bar(up.solved, up.total)}<div class="small">{count}</div>')
-            if up.total and st.button("Practise", key=f"open_{up.unit.id}", width="stretch", type="tertiary"):
+            if up.total and st.button("Practice", key=f"open_{up.unit.id}", width="stretch", type="tertiary"):
                 ui.open_practice(up.unit.id)

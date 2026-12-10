@@ -113,7 +113,7 @@ with st.container(key="card_where"):
         boxes += f'<div class="unitbox {cls}"><b>{up.unit.id} · {label}</b><br>{ui.h(up.unit.short)}</div>'
     st.html(f'<div class="unitgrid">{boxes}</div>')
     if selected.id > s.level.id:
-        st.html(f'<div class="small muted" style="margin-top:.4rem">You are practising unit {s.level.id}. '
+        st.html(f'<div class="small muted" style="margin-top:.4rem">You are practicing unit {s.level.id}. '
                 f'This topic is unit {selected.id}, which comes later.</div>')
 
 with st.container(key="cols3"):
@@ -163,7 +163,7 @@ with main_col:
                     st.warning("Not quite. Think about it once more, or read the explanation above and your slides.")
 
         n_tasks = len(tasks_in(selected.id, tasks))
-        if st.button(f"Practise this topic ({n_tasks} task{'s' if n_tasks != 1 else ''})", type="primary",
+        if st.button(f"Practice this topic ({n_tasks} task{'s' if n_tasks != 1 else ''})", type="primary",
                      disabled=not n_tasks):
             ui.open_practice(selected.id)
 
