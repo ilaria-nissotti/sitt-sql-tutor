@@ -230,3 +230,4 @@ MODEL_TESTING_GUIDE.md
 # Lecture slides are confidential: never commit them (they stay on each laptop)
 *.pptx
 lectures/
+.DS_Store
