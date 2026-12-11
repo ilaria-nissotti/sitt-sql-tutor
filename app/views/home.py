@@ -60,7 +60,7 @@ with hero:
     st.html(f'<div class="hero"><div class="eyebrow" style="color:#c7cbd4">{eyebrow}</div>'
             f'<h2>Unit {unit.id} · {ui.h(unit.name)}</h2>'
             f'<div style="color:#d1d5db">{ui.h(detail)}</div></div>')
-    label = "Continue task" if s.next_task is not None else "Practise this unit again"
+    label = "Continue task" if s.next_task is not None else "Practice this unit again"
     if st.button(label, type="primary"):
         ui.open_practice(unit.id, s.next_task.id if s.next_task is not None else None)
 
@@ -71,8 +71,8 @@ with week:
             f'<div style="width:22px;height:22px;border-radius:99px;margin:0 auto .2rem auto;'
             f'{"background:#0028a5" if done else "border:2px solid #0028a5" if today else "border:1.5px solid #c5cad3"}">'
             f'</div>{label}</div>' for label, done, today in s.week)
-        practised_today = any(done and today for _, done, today in s.week)
-        if s.streak and not practised_today:
+        practiced_today = any(done and today for _, done, today in s.week)
+        if s.streak and not practiced_today:
             note = f"One task today keeps your {s.streak}-day streak."
         elif s.streak:
             note = f"Done for today: {s.streak}-day streak."
@@ -100,5 +100,5 @@ for start in range(0, len(s.units), 5):
                     f'<div style="font-weight:600;margin:.35rem 0 .1rem 0;min-height:2.6em">{ui.h(up.unit.name)}</div>'
                     f'<div class="muted" style="font-size:.78rem;min-height:1.2em">{ui.h(place)}</div>'
                     f'{ui.bar(up.solved, up.total)}<div class="small">{count}</div>')
-            if up.total and st.button("Practise", key=f"open_{up.unit.id}", width="stretch", type="tertiary"):
+            if up.total and st.button("Practice", key=f"open_{up.unit.id}", width="stretch", type="tertiary"):
                 ui.open_practice(up.unit.id)

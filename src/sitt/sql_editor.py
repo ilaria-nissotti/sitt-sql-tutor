@@ -5,7 +5,7 @@
 
 Streamlit's st.text_area can only show plain text, so this is a small custom component
 (components/sql_editor.js): a textarea over a backdrop with the same text, where the wrong parts
-have a coloured background. The marks are only shown while the text is still the checked query.
+have a colored background. The marks are only shown while the text is still the checked query.
 
 A new `key` creates a new, empty editor showing `value`; use one key per task (and a new one after
 "Reset this task"). The text reaches Python when the editor loses focus or on Ctrl/Cmd+Enter.
@@ -35,11 +35,12 @@ def js_index(text: str, index: int) -> int:
 
 def sql_editor(key: str, value: str = "", marks: list[tuple[int, int, str]] | None = None,
                marked_text: str = "", missing: bool = False, placeholder: str = "SELECT ...",
-               height: int = 170) -> str:
+               height: int = 170, label: bool = True) -> str:
     """Show the editor and return its current text.
 
     marks:       [(start, end, symbol)] as Python indices into marked_text
     missing:     the diagnosis also found something missing (no mark possible); adds a note
+    label:       show "Your query" above the editor (off where the page has its own heading)
     """
     data = {
         "value": value,
@@ -48,6 +49,7 @@ def sql_editor(key: str, value: str = "", marks: list[tuple[int, int, str]] | No
         "missing": bool(missing),
         "placeholder": placeholder,
         "height": int(height),
+        "label": bool(label),
     }
     result = _component()(key=key, data=data, on_value_change=lambda: None)
     text = getattr(result, "value", None) if result is not None else None

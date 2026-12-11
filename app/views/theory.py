@@ -28,7 +28,7 @@ if ss.get("theory_unit") not in [u.id for u in units]:
 selected = next(u for u in units if u.id == ss["theory_unit"])
 chat_log = ss.setdefault("theory_chat", [])
 
-# Active Recall notes last only while the same topic is open: another topic clears them.
+# Active recall notes last only while the same topic is open: another topic clears them.
 if ss.get("recall_unit") != selected.id:
     for k in [k for k in ss if str(k).startswith("recall_note_")]:
         del ss[k]
@@ -54,10 +54,10 @@ def pick(unit_id):
     ss["theory_unit"] = unit_id
 
 
-@st.dialog("Active Recall", width="medium")
+@st.dialog("Active recall", width="medium")
 def active_recall(unit):
     """A window over the page, so the explanation is hidden while you write from memory."""
-    # Streamlit puts a dialog at the top centre of the screen: lay it exactly over the middle column
+    # Streamlit puts a dialog at the top center of the screen: lay it exactly over the middle column
     # (explanation + theory chat), so that column is hidden while you write from memory.
     st.html("""<script>
       function placeRecall(tries) {
@@ -113,7 +113,7 @@ with st.container(key="card_where"):
         boxes += f'<div class="unitbox {cls}"><b>{up.unit.id} · {label}</b><br>{ui.h(up.unit.short)}</div>'
     st.html(f'<div class="unitgrid">{boxes}</div>')
     if selected.id > s.level.id:
-        st.html(f'<div class="small muted" style="margin-top:.4rem">You are practising unit {s.level.id}. '
+        st.html(f'<div class="small muted" style="margin-top:.4rem">You are practicing unit {s.level.id}. '
                 f'This topic is unit {selected.id}, which comes later.</div>')
 
 with st.container(key="cols3"):
@@ -132,9 +132,9 @@ with main_col:
         st.markdown(f"### {ui.h(selected.name)}")
         st.html(f'<div class="muted small">Unit {selected.id}{" · your " + ui.h(place) if place else ""}</div>')
         recalled = ss.get(f"recall_note_{selected.id}", "").strip()
-        if recalled:                    # what was written in Active Recall, to compare with the theory below
+        if recalled:                    # what was written in Active recall, to compare with the theory below
             st.html(f'<div class="small" style="margin-top:.6rem;padding:.6rem .8rem;background:#e6eaf6;'
-                    f'border-radius:8px"><b>Your Active Recall</b><div style="white-space:pre-line;'
+                    f'border-radius:8px"><b>Your active recall</b><div style="white-space:pre-line;'
                     f'margin-top:.2rem">{ui.h(recalled)}</div></div>')
         for cid in selected.concepts:
             c = get_concept(cid)
@@ -163,7 +163,7 @@ with main_col:
                     st.warning("Not quite. Think about it once more, or read the explanation above and your slides.")
 
         n_tasks = len(tasks_in(selected.id, tasks))
-        if st.button(f"Practise this topic ({n_tasks} task{'s' if n_tasks != 1 else ''})", type="primary",
+        if st.button(f"Practice this topic ({n_tasks} task{'s' if n_tasks != 1 else ''})", type="primary",
                      disabled=not n_tasks):
             ui.open_practice(selected.id)
 
@@ -223,5 +223,5 @@ with slides_col:
                 ui.empty("This topic was not found in your slides.")
 
     # Active recall: write down from memory what you just learned, then compare -----------------
-    if st.button("Active Recall", key="recall_toggle", width="stretch", type="primary"):
+    if st.button("Active recall", key="recall_toggle", width="stretch", type="primary"):
         active_recall(selected)

@@ -18,7 +18,19 @@ CSS = """
 #MainMenu, footer {display: none;}
 /* The header stays: it holds the button that opens the sidebar (lecture slides). */
 header[data-testid="stHeader"] {background: transparent;}
-.block-container {padding-top: 2.6rem; max-width: 1240px;}
+/* The invisible header lies over the top bar and swallowed clicks on its upper half: let clicks
+   through it, except on the arrow that opens the sidebar. */
+header[data-testid="stHeader"], header[data-testid="stHeader"] [data-testid="stToolbar"] {pointer-events: none;}
+header[data-testid="stHeader"] [data-testid="stExpandSidebarButton"] {pointer-events: auto;}
+/* The arrow that opens the sidebar sits a little higher, above the SITT logo instead of on it. */
+[data-testid="stExpandSidebarButton"] {transform: translateY(-12px);}
+/* Streamlit only shows the arrow that closes the sidebar on hover; keep it visible so it is easy to find. */
+[data-testid="stSidebarCollapseButton"] {visibility: visible !important; display: block !important;}
+/* The arrow that closes the sidebar sits exactly where the arrow that opened it was (top left), so the
+   sidebar can be closed again without moving the mouse. */
+[data-testid="stSidebarHeader"] {justify-content: flex-start;}
+[data-testid="stSidebarCollapseButton"] {margin-left: -4px; transform: translateY(-12px);}
+.block-container {padding: 2.6rem 1.5rem 3rem 1.5rem; max-width: 100%;}
 div[class*="st-key-card"] {background:#fff; border:1px solid #e3e6ec; border-radius:12px; padding:1rem 1.1rem;}
 /* Top bar: one flexible row that wraps instead of cutting text off */
 .st-key-topbar {border-bottom: 1px solid #e3e6ec; padding-bottom: .6rem; margin-bottom: .6rem; flex-wrap: wrap;
@@ -96,7 +108,7 @@ table.t tr.keep td {background:#eef1fa;}
 .slidecard pre {background:#13171f; color:#e5e7eb; padding:.5rem; border-radius:6px; font-size:.75rem;}
 .st-key-editor {background:#13171f; border-radius:12px; padding:.6rem .8rem .8rem .8rem;}
 .st-key-editor .eyebrow {color:#9ca3af;}
-/* Pieces drawn by sitt.ui.practice (expected result, slide links), in our colours */
+/* Pieces drawn by sitt.ui.practice (expected result, slide links), in our colors */
 .sitt-muted {color:#6b7280; font-size:.85rem;}
 .sitt-expect {background:#f6f7fb; border-left:3px solid #0028a5; border-radius:6px; padding:.5rem .7rem;
   margin:.6rem 0; font-size:.88rem;}
@@ -130,7 +142,7 @@ table.t td, table.t th {white-space:normal; overflow-wrap:break-word; vertical-a
 .st-key-topbar [data-testid="stPageLink"] a {padding: .5rem 1.15rem; min-height: 42px; display: flex; align-items: center;}
 .st-key-topbar [data-testid="stPageLink"] p {font-size: 1rem;}
 .st-key-topbar [data-testid="stPageLink"] a:hover {background: #eef1fa;}
-/* Home, learning path: the "Practise" button in a light blue */
+/* Home, learning path: the "Practice" button in a light blue */
 [class*="st-key-open_"] button {background: #e6eaf6; color: #0028a5; border: none; font-weight: 600;}
 [class*="st-key-open_"] button:hover {background: #d4dcf3; color: #0028a5;}
 /* Theory, topics: left-aligned */

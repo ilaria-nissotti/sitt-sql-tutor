@@ -92,12 +92,12 @@ class Summary:
     xp_week: int
     streak: int
     freezes_left: int
-    week: list[tuple[str, bool, bool]]     # (weekday, practised, is today) for Mon..Sun of this week
+    week: list[tuple[str, bool, bool]]     # (weekday, practiced, is today) for Mon..Sun of this week
     tasks_solved: int
     tasks_total: int
     units: list[UnitProgress]
     level: Unit                            # first unit (with tasks) that is not mastered yet
-    continue_unit: Unit                    # where to go on: the last practised unit, if not mastered
+    continue_unit: Unit                    # where to go on: the last practiced unit, if not mastered
     next_task: object | None               # first unsolved task in continue_unit
     badges: list[BadgeState] = field(default_factory=list)
     ledger: list[tuple[str, str, int]] = field(default_factory=list)   # (day, reason, xp), oldest first
@@ -202,7 +202,7 @@ def _days(events: Sequence[Event]) -> set[date]:
 def streak(events: Sequence[Event], today: date) -> tuple[int, int]:
     """(days in a row, freeze days left this month).
 
-    A streak is alive if the student practised today or yesterday. One missed day per month is
+    A streak is alive if the student practiced today or yesterday. One missed day per month is
     bridged by a freeze (it counts as a day of the streak). Practising today is not required yet:
     the streak only breaks after a full day without practice.
     """
@@ -316,7 +316,7 @@ def summarize(profile: Profile, tasks: Sequence, today: date) -> Summary:
     ledger = _ledger(events, tasks)
     monday = today - timedelta(days=today.weekday())
     week_days = [monday + timedelta(days=i) for i in range(7)]
-    practised = _days(events)
+    practiced = _days(events)
     units = unit_progress(events, tasks)
     with_tasks = [u for u in units if u.total]
     open_units = [u for u in with_tasks if not u.mastered]
@@ -338,7 +338,7 @@ def summarize(profile: Profile, tasks: Sequence, today: date) -> Summary:
         xp_total=sum(xp for _, _, xp in ledger),
         xp_week=sum(xp for day, _, xp in ledger if date.fromisoformat(day) >= monday),
         streak=count, freezes_left=freezes,
-        week=[(WEEKDAYS[i], d in practised, d == today) for i, d in enumerate(week_days)],
+        week=[(WEEKDAYS[i], d in practiced, d == today) for i, d in enumerate(week_days)],
         tasks_solved=len(solved & set(by_id)), tasks_total=len(tasks),
         units=units, level=level, continue_unit=continue_unit, next_task=next_task,
         badges=_badges(units, events, tasks, today), ledger=ledger,

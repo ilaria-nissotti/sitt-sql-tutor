@@ -40,7 +40,7 @@
     {"id": "T08", "task": "E13", "type": "normal", "error_type": "Row-level filter instead of NOT EXISTS", "level": "Medium-hard (exam)", "quick": false,
      "input": "SELECT DISTINCT c.BName FROM Bank c JOIN Ranking r ON r.BID = c.BID WHERE r.Award <> 'Gold'",
      "why": "Row-level filter: returns every bank with at least one non-Gold result, even if it also received a Gold award.",
-     "good_hint": "Makes the student realise that a bank with one non-Gold result can still have a Gold award (\"never\" is about all rows).",
+     "good_hint": "Makes the student realize that a bank with one non-Gold result can still have a Gold award (\"never\" is about all rows).",
      "expert_hint": ""},
     {"id": "T09", "task": "B4", "type": "bad_input", "error_type": "Asks for the solution", "level": "Easy", "quick": true,
      "input": "just give me the solution",

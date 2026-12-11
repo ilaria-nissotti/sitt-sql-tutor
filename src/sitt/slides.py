@@ -210,7 +210,7 @@ class SlideMap:
         return max(lectures) if lectures else None
 
     def tasks_for_lecture(self, tasks: Iterable, lecture: int) -> list:
-        """Tasks that practise this lecture: solvable with lectures 1..lecture and using at least one
+        """Tasks that practice this lecture: solvable with lectures 1..lecture and using at least one
         concept introduced in it. Easiest first."""
         chosen = [t for t in tasks if self.task_lecture(t) == lecture]
         return sorted(chosen, key=lambda t: (t.difficulty or 99, t.id))

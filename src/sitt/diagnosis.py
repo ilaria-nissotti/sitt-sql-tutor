@@ -156,7 +156,7 @@ def identifiers(sql: str) -> list[str]:
 
 
 def _without_subqueries(text: str) -> str:
-    """The text with every parenthesised SELECT removed (so rules only look at this query level)."""
+    """The text with every parenthesized SELECT removed (so rules only look at this query level)."""
     out, depth, start = [], 0, None
     i = 0
     while i < len(text):

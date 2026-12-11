@@ -33,7 +33,7 @@ from sitt.slides import INCIDENTAL_CONCEPTS, format_slides
 from sitt.sql_editor import sql_editor
 from sitt.stepper import step_through
 from sitt.strategies import available_strategies
-from sitt.ui.practice import (HINT_LEVELS, MAX_HINTS, SHORT_NAMES, SHOWN_ROWS, columns_note, compare_with_expected,
+from sitt.ui.practice import (HINT_LEVELS, MAX_HINTS, SHORT_NAMES, SHOWN_ROWS, compare_with_expected,
                               covered_by, editor_marks, expected_box, hint_link, mistake_concepts,
                               query_problems, reset_task, show_slide_button, task_state)
 from sitt.ui.practice import _run as run_statement   # Run query: SELECT, or DML on a throw-away copy
@@ -44,8 +44,9 @@ from sitt.ui.testing import testing_choice
 from sitt.units import load_units, tasks_in
 
 # The "Expected result" box on the task card (row count, columns, example rows) is HIDDEN FOR NOW:
-# the task text now names the expected columns (columns_note), and the box gave away too much at the
-# start. The code is kept: set this to True to show the box again.
+# it gave away too much at the start. The code is kept: set this to True to show the box again.
+# The "Show the columns ..." sentence (columns_note) is not shown either: picking the columns from the
+# schema is part of the task, and wrong columns get the yellow check message and the editor marks.
 SHOW_EXPECTED_RESULT = False
 
 s = st.session_state
@@ -153,9 +154,7 @@ with left:
     with st.container(key="card_task"):
         tag = ' <span class="tag done">Solved</span>' if task.id in solved else ""
         meta = " · ".join(x for x in (task.topic, f"Difficulty {task.difficulty}/10" if task.difficulty else "") if x)
-        note = columns_note(task)              # which columns to show, when the text doesn't say it
         st.html(f'<b>Task {ui.h(task.id)}</b>{tag}<p style="margin:.6rem 0;white-space:pre-line">{ui.h(task.text)}</p>'
-                + (f'<p class="small" style="margin:-.2rem 0 .6rem 0">{ui.h(note)}</p>' if note else "")
                 + (expected_box(task) if SHOW_EXPECTED_RESULT else "")   # hidden for now, see above
                 + f'<div class="muted" style="font-size:.75rem">{ui.h(meta)}</div>')
         if slides:
@@ -186,8 +185,7 @@ with left:
                 for c in columns)
             cards += (f'<div class="schemacard"><div class="schemahead">{ui.h(table)}</div>'
                       f'<div style="padding:.2rem 0">{rows}</div></div>')
-        st.html('<b>Schema</b> <span class="muted" style="font-size:.72rem">keys underlined · → links to '
-                f'another table</span><div class="schemagrid">{cards}</div>')
+        st.html(f'<b>Schema</b><div class="schemagrid">{cards}</div>')
 
 with mid:
     with st.container(key="editor"):
@@ -197,7 +195,8 @@ with mid:
         if state["check"] is not None and not state["check"].correct:
             marks, missing = editor_marks(task, state["checked_sql"])
         sql = sql_editor(f"editor_{task.id}_{s.get('editor_resets', 0)}", value=state["sql"], marks=marks,
-                         marked_text=state["checked_sql"], missing=missing)
+                         marked_text=state["checked_sql"], missing=missing,
+                         label=False)     # the card already says "Your query" above
         state["sql"] = sql
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
             run_clicked = st.button("Run query", width="content", key=f"run_{task.id}")

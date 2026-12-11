@@ -37,6 +37,9 @@ STYLE = """<style>
                          transform: rotate(45deg);}
   .sitti-bubble b {display: block; color: #12206b; font-size: 1.15rem; line-height: 1.35;}
   .stDialog [data-testid="InputInstructions"] {display: none;}
+  /* The dialog title is blank, so Sitti's speech bubble moves up over the close button (×) and
+     catches its clicks: keep the button on top. */
+  [role="dialog"] button[aria-label="Close"] {z-index: 10; top: 12px; right: 12px;}
   @media (max-width: 520px) { .sitti-hello img {width: 80px;} }
 </style>"""
 

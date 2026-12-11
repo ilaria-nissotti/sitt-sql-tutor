@@ -77,6 +77,7 @@ export default function (component) {
   };
   const input = root.querySelector(".sql-input");
   input.placeholder = d.placeholder || "";
+  root.querySelector(".sql-label").hidden = d.label === false;
   root.querySelector(".sql-wrap").style.height = `${d.height || 170}px`;
   root._draw();
 }
