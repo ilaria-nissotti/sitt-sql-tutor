@@ -15,7 +15,7 @@
      "concepts": ["SUBQUERY", "CORRELATED_SUBQUERY", "EXISTS"]},
     {"id": 7,  "name": "Aggregate functions",        "short": "Aggregates",       "badge": "Aggregator",
      "concepts": ["AGGREGATES", "COUNT_DISTINCT", "CASE_WHEN", "INTEGER_DIVISION"]},
-    {"id": 8,  "name": "GROUP BY and HAVING",        "short": "GROUP BY, HAVING", "badge": "Group Leader",
+    {"id": 8,  "name": "GROUP BY and HAVING",        "short": "GROUP BY, HAVING", "badge": "Group leader",
      "concepts": ["GROUP_BY", "HAVING"]},
     {"id": 9,  "name": "Views and WITH",             "short": "Views and WITH",   "badge": "View Builder",
      "concepts": ["CTE", "VIEW"]},

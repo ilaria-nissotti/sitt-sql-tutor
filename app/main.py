@@ -47,7 +47,7 @@ pages = [
 ]
 page = st.navigation(pages, position="hidden")
 
-# Active Recall notes (Theory) last only while you stay on Theory: another page clears them.
+# Active recall notes (Theory) last only while you stay on Theory: another page clears them.
 if page.url_path != "theory":
     for k in [k for k in st.session_state if str(k).startswith("recall_note_")]:
         del st.session_state[k]

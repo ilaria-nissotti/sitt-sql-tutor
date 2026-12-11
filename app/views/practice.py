@@ -195,7 +195,8 @@ with mid:
         if state["check"] is not None and not state["check"].correct:
             marks, missing = editor_marks(task, state["checked_sql"])
         sql = sql_editor(f"editor_{task.id}_{s.get('editor_resets', 0)}", value=state["sql"], marks=marks,
-                         marked_text=state["checked_sql"], missing=missing)
+                         marked_text=state["checked_sql"], missing=missing,
+                         label=False)     # the card already says "Your query" above
         state["sql"] = sql
         with st.container(horizontal=True, gap="small", vertical_alignment="center"):
             run_clicked = st.button("Run query", width="content", key=f"run_{task.id}")

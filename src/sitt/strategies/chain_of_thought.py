@@ -1,4 +1,4 @@
-"""Chain of thought ("diagnose first"): the LLM first analyses the mistake, then writes the hint.
+"""Chain of thought ("diagnose first"): the LLM first analyzes the mistake, then writes the hint.
 
 The LLM writes its reasoning inside <diagnosis> tags and the hint inside <hint>
 tags. Only the hint is shown to the student; the full reply (including the

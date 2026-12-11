@@ -108,7 +108,7 @@ table.t tr.keep td {background:#eef1fa;}
 .slidecard pre {background:#13171f; color:#e5e7eb; padding:.5rem; border-radius:6px; font-size:.75rem;}
 .st-key-editor {background:#13171f; border-radius:12px; padding:.6rem .8rem .8rem .8rem;}
 .st-key-editor .eyebrow {color:#9ca3af;}
-/* Pieces drawn by sitt.ui.practice (expected result, slide links), in our colours */
+/* Pieces drawn by sitt.ui.practice (expected result, slide links), in our colors */
 .sitt-muted {color:#6b7280; font-size:.85rem;}
 .sitt-expect {background:#f6f7fb; border-left:3px solid #0028a5; border-radius:6px; padding:.5rem .7rem;
   margin:.6rem 0; font-size:.88rem;}

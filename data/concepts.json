@@ -81,7 +81,7 @@
       "slide": ["\\b(?:COUNT|SUM|AVG|MIN|MAX)\\s*\\(", "aggregat"],
       "title": ["aggregat", "count", "sum(", "avg"],
       "sql": ["\\b(?:COUNT|SUM|AVG|MIN|MAX|TOTAL)\\s*\\("],
-      "card": "Aggregate functions turn many rows into one value: COUNT, SUM, AVG, MIN, MAX. Without GROUP BY they summarise the whole table."
+      "card": "Aggregate functions turn many rows into one value: COUNT, SUM, AVG, MIN, MAX. Without GROUP BY they summarize the whole table."
     },
     {
       "id": "COUNT_DISTINCT",

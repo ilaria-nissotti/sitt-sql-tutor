@@ -71,8 +71,8 @@ with week:
             f'<div style="width:22px;height:22px;border-radius:99px;margin:0 auto .2rem auto;'
             f'{"background:#0028a5" if done else "border:2px solid #0028a5" if today else "border:1.5px solid #c5cad3"}">'
             f'</div>{label}</div>' for label, done, today in s.week)
-        practised_today = any(done and today for _, done, today in s.week)
-        if s.streak and not practised_today:
+        practiced_today = any(done and today for _, done, today in s.week)
+        if s.streak and not practiced_today:
             note = f"One task today keeps your {s.streak}-day streak."
         elif s.streak:
             note = f"Done for today: {s.streak}-day streak."
